@@ -118,7 +118,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cu
 <input id="q" type="search" placeholder="Search customers, contacts, notes…" aria-label="Search">
 <select id="fo" aria-label="Owner"><option value="">All owners</option><option>Kade</option><option>Hugo</option><option>Jason</option></select>
 <label class="chk"><input type="checkbox" id="showPros"> Show prospects</label><label class="chk"><input type="checkbox" id="showLost"> Show lost</label>
-<button class="btn" id="imp" title="Pull past calls from Fathom into the board">Import past Fathom calls</button><button class="btn pri" id="add">+ New customer</button>
+<button class="btn pri" id="add">+ New customer</button>
 </div>
 <p class="msg" id="msg">Loading customers…</p>
 <section class="inbox" id="inbox" hidden></section>
@@ -425,17 +425,7 @@ async function start(session){const email=(session.user.email||"").toLowerCase()
     .on("postgres_changes",{event:"*",schema:"public",table:"meeting_inbox"},()=>{clearTimeout(reloadT);reloadT=setTimeout(()=>store.loadAll().catch(()=>{}),400)}).subscribe();
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)store.loadAll().catch(()=>{})})}
 $("gbtn").addEventListener("click",signIn);
-$("imp").addEventListener("click",async()=>{const since=window.prompt("Import Fathom calls with outside groups since which date? (YYYY-MM-DD)","2026-01-01");if(!since)return;
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(since.trim())){toast("Use a date like 2026-01-01.");return}
-  const b=$("imp");b.disabled=true;const tot={meetings:0,filed:0,inbox:0,skipped:0,failed:0};let next={keyIndex:0,cursor:null},pages=0;
-  try{while(next&&pages<60){pages++;const {data}=await SB.auth.getSession();const tok=data.session&&data.session.access_token;
-      const r=await fetch("/api/fathom-backfill",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+tok},body:JSON.stringify({...next,since:since.trim()})});
-      const j=await r.json().catch(()=>({error:"Unexpected response"}));if(!r.ok)throw new Error(j.error||("Error "+r.status));
-      if(j.retryAfter){b.textContent="Waiting on Fathom…";await new Promise(z=>setTimeout(z,j.retryAfter*1000));next=j.next;continue}
-      for(const k in tot)tot[k]+=j[k]||0;next=j.next;b.textContent="Importing… "+tot.meetings+" calls";}
-    await store.loadAll();toast(`Imported ${tot.meetings} calls: ${tot.filed} filed under customers, ${tot.inbox} to review${tot.failed?`, ${tot.failed} failed`:""}.`)}
-  catch(err){toast("Import stopped: "+((err&&err.message)||"error"))}
-  b.disabled=false;b.textContent="Import past Fathom calls"});
+
 $("signout").addEventListener("click",async()=>{await SB.auth.signOut();location.reload()});
 (async()=>{if(!SB){showGate("This site isn't configured yet (missing config.js).");$("gbtn").hidden=true;return}
   SB.auth.onAuthStateChange((ev,session)=>{if(session)start(session)});
