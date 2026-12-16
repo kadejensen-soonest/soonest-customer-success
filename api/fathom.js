@@ -1,0 +1,167 @@
+// Receives Fathom "new meeting content ready" webhooks and files each customer
+// meeting on the board as a note, updating that customer's "last met" date.
+//
+// Vercel environment variables (Settings -> Environment Variables):
+//   SUPABASE_SECRET_KEY      Supabase secret key (sb_secret_...). Never commit it.
+//   FATHOM_WEBHOOK_SECRETS   Every teammate's Fathom webhook secret (whsec_...),
+//                            separated by commas. One per person who records calls.
+//   ANTHROPIC_API_KEY        Optional. Turns on "suggested updates" pulled from the call.
+import { createHmac, timingSafeEqual, createHash } from "node:crypto";
+
+const SUPABASE_URL = "https://ipiwmluscgvkbpzahias.supabase.co";
+const OWN_DOMAINS = ["getsoonest.com", "soonest.io"];
+// Personal email providers say nothing about which customer a call is with.
+const FREE_MAIL = ["gmail.com", "googlemail.com", "yahoo.com", "outlook.com", "hotmail.com", "live.com", "icloud.com", "me.com", "aol.com", "msn.com", "proton.me", "protonmail.com"];
+const TZ = "America/Denver";
+const SUGGESTABLE = ["contact.name", "contact.role", "contact.email", "contact.phone", "payroll", "suite",
+  "accounting", "otherTools", "needs", "instructions", "trained", "recurring", "checkinCadence",
+  "nextCheckin", "goLive", "renewal", "contractStart", "terms"];
+
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+function verify(headers, raw) {
+  const id = headers.get("webhook-id"), ts = headers.get("webhook-timestamp"), sigHeader = headers.get("webhook-signature");
+  if (!id || !ts || !sigHeader) return false;
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
+  const secrets = (process.env.FATHOM_WEBHOOK_SECRETS || "").split(",").map(s => s.trim()).filter(Boolean);
+  const given = sigHeader.split(" ").map(s => s.split(",").pop()).filter(Boolean);
+  for (const secret of secrets) {
+    const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+    const expected = createHmac("sha256", key).update(`${id}.${ts}.${raw}`).digest("base64");
+    for (const g of given) {
+      const a = Buffer.from(g), b = Buffer.from(expected);
+      if (a.length === b.length && timingSafeEqual(a, b)) return true;
+    }
+  }
+  return false;
+}
+
+async function sb(path, init = {}) {
+  const key = process.env.SUPABASE_SECRET_KEY;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...init,
+    headers: { apikey: key, "content-type": "application/json", ...(init.headers || {}) }
+  });
+  if (!res.ok) throw new Error(`Supabase ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const t = await res.text();
+  return t ? JSON.parse(t) : null;
+}
+
+const norm = s => String(s || "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+const localDate = iso => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+const stripLinks = md => String(md || "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim();
+
+function matchCustomer(customers, meeting, domains) {
+  for (const c of customers) {
+    const ds = String(c.data.domains || "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+    if (domains.some(d => ds.includes(d))) return c;
+  }
+  const crm = (meeting.crm_matches && meeting.crm_matches.companies) || [];
+  for (const co of crm) {
+    const n = norm(co.name);
+    const c = customers.find(c => { const m = norm(c.data.name); return m && n && (m.includes(n) || n.includes(m)); });
+    if (c) return c;
+  }
+  const title = norm(`${meeting.title || ""} ${meeting.meeting_title || ""}`);
+  return customers.find(c => { const m = norm(c.data.name); return m.length > 3 && title.includes(m); }) || null;
+}
+
+async function suggest(meeting, customer, summary) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key || !customer) return [];
+  const known = {};
+  for (const f of SUGGESTABLE) {
+    const v = f.split(".").reduce((a, p) => (a == null ? a : a[p]), customer.data);
+    if (v) known[f] = v;
+  }
+  const prompt = `You help a customer success team keep a customer record up to date from a meeting summary.
+Customer: ${customer.data.name}
+Fields already on file (JSON): ${JSON.stringify(known)}
+Allowed fields: ${SUGGESTABLE.join(", ")}
+Dates must be YYYY-MM-DD. suite must be one of Google, Microsoft, Both, Neither. recurring must be Yes or No. trained must be one of "Nobody yet", "Admins only", "Everyone". checkinCadence must be one of Weekly, "Every 2 weeks", Monthly, "Every 2 months", Quarterly.
+Only suggest a field when the meeting clearly states it about this customer and it is new or different from what's on file. Never guess.
+Reply with only a JSON array like [{"field":"payroll","value":"ADP"}], or [] if nothing qualifies.
+
+Meeting: ${meeting.title || meeting.meeting_title} on ${meeting.recording_start_time}
+Summary:
+${summary.slice(0, 12000)}`;
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 800, messages: [{ role: "user", content: prompt }] })
+    });
+    if (!res.ok) return [];
+    const out = await res.json();
+    const text = (out.content || []).map(b => b.text || "").join("");
+    const arr = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
+    return Array.isArray(arr) ? arr.filter(x => x && SUGGESTABLE.includes(x.field) && x.value != null && String(x.value).trim()).map(x => ({ field: x.field, value: String(x.value).slice(0, 500) })).slice(0, 12) : [];
+  } catch { return []; }
+}
+
+export function GET() {
+  return json(200, { ok: true, service: "Soonest customer success board: Fathom receiver" });
+}
+
+export async function POST(request) {
+  const raw = await request.text();
+  if (!process.env.SUPABASE_SECRET_KEY || !process.env.FATHOM_WEBHOOK_SECRETS) return json(500, { error: "Receiver isn't configured yet" });
+  if (!verify(request.headers, raw)) return json(401, { error: "Invalid signature" });
+
+  let meeting;
+  try { meeting = JSON.parse(raw); } catch { return json(400, { error: "Bad JSON" }); }
+
+  const invitees = Array.isArray(meeting.calendar_invitees) ? meeting.calendar_invitees : [];
+  const external = [...new Set(invitees.map(i => String(i.email_domain || (i.email || "").split("@")[1] || "").toLowerCase())
+    .filter(d => d && !OWN_DOMAINS.includes(d)))];
+  const domains = external.filter(d => !FREE_MAIL.includes(d));
+  if (!external.length && !(meeting.crm_matches && (meeting.crm_matches.companies || []).length)) {
+    return json(200, { skipped: "internal meeting" });
+  }
+
+  const when = meeting.recording_start_time || meeting.scheduled_start_time || meeting.created_at;
+  const date = localDate(when);
+  // Same call recorded by two teammates -> same id, so it's only filed once.
+  const meetingKey = createHash("sha256").update(`${meeting.meeting_url || norm(meeting.meeting_title || meeting.title)}|${String(meeting.scheduled_start_time || when).slice(0, 16)}`).digest("hex").slice(0, 24);
+  const noteId = `fathom-${meetingKey}`;
+
+  const summary = stripLinks(meeting.default_summary && meeting.default_summary.markdown_formatted);
+  const actions = (meeting.action_items || []).filter(a => a && a.description)
+    .map(a => `- ${a.description}${a.assignee && a.assignee.name ? ` (${a.assignee.name})` : ""}`);
+  const text = [`${meeting.title || meeting.meeting_title || "Fathom call"}`, summary, actions.length ? `Action items:\n${actions.join("\n")}` : ""]
+    .filter(Boolean).join("\n\n").slice(0, 15000);
+  const recorder = meeting.recorded_by && meeting.recorded_by.name ? meeting.recorded_by.name : "Fathom";
+  const note = { kind: "Fathom summary", date, text, byLabel: `Fathom (${recorder})`, source: meeting.share_url || meeting.url || "", recordingId: meeting.recording_id, at: Date.now() };
+
+  const customers = await sb("customers?select=id,data");
+  const customer = matchCustomer(customers, meeting, domains);
+
+  if (!customer) {
+    await sb("meeting_inbox?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates" },
+      body: JSON.stringify({ id: noteId, data: { title: meeting.title || meeting.meeting_title, date, domains, byLabel: note.byLabel, noteId, note } })
+    });
+    return json(200, { filed: "inbox", id: noteId });
+  }
+
+  note.customerId = customer.id;
+  note.suggestions = await suggest(meeting, customer, summary + (actions.length ? `\n\nAction items:\n${actions.join("\n")}` : ""));
+  await sb("notes?on_conflict=id", {
+    method: "POST",
+    headers: { Prefer: "resolution=ignore-duplicates" },
+    body: JSON.stringify({ id: noteId, customer_id: customer.id, data: note })
+  });
+
+  if (!customer.data.lastCheckin || date > customer.data.lastCheckin) {
+    const fresh = await sb(`customers?select=data&id=eq.${encodeURIComponent(customer.id)}`);
+    const cur = (fresh && fresh[0] && fresh[0].data) || customer.data;
+    if (!cur.lastCheckin || date > cur.lastCheckin) {
+      await sb(`customers?id=eq.${encodeURIComponent(customer.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ data: { ...cur, lastCheckin: date, updatedAt: Date.now() } })
+      });
+    }
+  }
+  return json(200, { filed: customer.id, id: noteId });
+}

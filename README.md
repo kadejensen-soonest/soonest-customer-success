@@ -13,6 +13,8 @@ Internal tool for tracking every Soonest customer's onboarding, schedule runs, m
 | `config.js` | Supabase project URL and **publishable** key (safe to be public; security comes from the database rules) |
 | `supabase/schema.sql` | Tables, `@getsoonest.com`-only security rules, live updates |
 | `supabase/seed.sql` | The starting customer list |
+| `api/fathom.js` | Receives Fathom webhooks, files customer calls as notes, updates "last met", sends unmatched calls to the inbox |
+| `supabase/002_files_and_fathom.sql` | File storage, meeting inbox, customer email domains |
 | `vercel.json` | Keeps the site out of search engines and adds basic security headers |
 
 ## Data shape
@@ -24,3 +26,9 @@ Internal tool for tracking every Soonest customer's onboarding, schedule runs, m
 ## Never commit
 
 The database password, the Supabase **secret** key, or the Google OAuth client secret. Those live only in Supabase and your password manager.
+
+## Fathom calls
+
+Each person who records calls adds a webhook in their own Fathom settings (Settings → API Access → Manage → Add Webhook) pointing to `https://soonest-customer-success.vercel.app/api/fathom`, with the summary and action items included. Each webhook's secret (`whsec_...`) goes into the Vercel environment variable `FATHOM_WEBHOOK_SECRETS`, comma-separated. `SUPABASE_SECRET_KEY` must also be set. `ANTHROPIC_API_KEY` is optional and turns on suggested field updates.
+
+Calls are matched by outside attendees' email domains (the customer's "Email domains" field), then HubSpot matches, then the meeting title. Internal-only calls are skipped. Anything unmatched shows at the top of the board to be filed by hand, and its domain is remembered.

@@ -103,6 +103,12 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cu
 .tag.hot{background:var(--hot);border-color:var(--hot);color:#fff}
 .dot{position:absolute;right:10px;bottom:10px;width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 3px #e9eef6}
 .dot.green{background:var(--green)}.dot.yellow{background:var(--yellow)}.dot.red{background:var(--red)}
+.inbox{margin:0 max(4vw,16px) 12px;background:#fff;border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:10px;padding:12px 14px}
+.inbox h2{font-size:15px;margin-bottom:6px}.inbox .ib{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-top:1px dashed var(--line)}
+.inbox .ib>div{flex:1 1 260px}.inbox select{height:40px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:#fff}
+.inbox button{height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-weight:600}.inbox button.go{background:var(--blue);border-color:var(--blue);color:#fff}
+.ft{flex:none;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--soft);color:var(--mute)}.ft.drive{background:#e6f4ea;color:#137333}
+.sugg{margin-top:8px;background:var(--soft);border-radius:8px;padding:8px 10px;font-size:14px}.sugg .sg{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);padding:0 max(4vw,16px) 32px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:0}
 </style>
@@ -113,6 +119,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cu
 <button class="btn pri" id="add">+ New customer</button>
 </div>
 <p class="msg" id="msg">Loading customers…</p>
+<section class="inbox" id="inbox" hidden></section>
 <main class="board" id="board"></main>
 <div class="legend"><span><i style="background:var(--green)"></i>Likely to renew</span><span><i style="background:var(--yellow)"></i>Watch</span><span><i style="background:var(--red)"></i>Renewal at risk</span><span>Drag a card to another column to change its stage.</span></div>
 
@@ -164,7 +171,10 @@ const fmt=s=>{const d=pd(s);if(!d||isNaN(d))return "";return d.toLocaleDateStrin
 const days=s=>Math.round((pd(s)-pd(today()))/864e5);
 const ago=s=>{const d=-days(s);return d<=0?"today":d===1?"yesterday":d+" days ago"};
 const addCad=(s,c)=>{const k=CAD[c];if(!k)return "";const d=pd(s||today());d.setMonth(d.getMonth()+k[0]);d.setDate(d.getDate()+k[1]);return ymd(d)};
-const safeUrl=l=>l.asset?"/_blob/"+encodeURIComponent(l.asset):(/^https:\/\//i.test(l.url||"")?l.url:"");
+const safeUrl=l=>/^https:\/\//i.test(l.url||"")?l.url:"";
+const isDrive=u=>/^https:\/\/(drive|docs|sheets|slides)\.google\.com\//i.test(u||"");
+const BUCKET="customer-files";
+const SUGGESTABLE={"contact.name":"Point of contact","contact.role":"Their role","contact.email":"Contact email","contact.phone":"Contact phone",payroll:"Payroll system",suite:"Google or Microsoft",accounting:"Accounting software",otherTools:"Other tools",needs:"What they need from us",instructions:"Special instructions",trained:"Who's trained",recurring:"Recurring meeting set up?",checkinCadence:"Meeting cadence",nextCheckin:"Next meeting",goLive:"Go-live date",renewal:"Renewal date",contractStart:"First signed with us",terms:"Deal terms"};
 const get=(o,k)=>k.split(".").reduce((a,p)=>a==null?a:a[p],o)??"";
 const setp=(o,k,v)=>{const ps=k.split(".");let a=o;ps.slice(0,-1).forEach(p=>{if(!a[p]||typeof a[p]!=="object")a[p]={};a=a[p]});a[ps[ps.length-1]]=v};
 const blankSched=()=>({label:"",runBy:"",person:"",cadence:"",lastRun:"",nextRun:""});
@@ -228,7 +238,7 @@ function schedBlock(s,i){const P="schedules."+i+".";return `<div class="sch"><di
 function renderPanel(){const c=draft,cl=c.checklist,done=cl.filter(x=>x.done).length,old=$("side").querySelector(".sb"),top=old?old.scrollTop:0;
   $("side").innerHTML=`<div class="sh"><input data-f="name" value="${esc(c.name)}" aria-label="Customer name" placeholder="Customer name"><button class="mini" data-act="close">Close</button></div>
 <div class="sb">
-<div class="sec"><h3>Overview</h3><div class="grid">${S("stage","Stage",STAGES)}${S("owner","Owner",OWNERS)}${S("health","Renewal outlook",Object.keys(HEALTH),"",Object.values(HEALTH))}${F("goLive","Go-live date","date")}${F("contact.name","Point of contact")}${F("contact.role","Their role")}${F("contact.email","Email","email")}${F("contact.phone","Phone","tel")}</div></div>
+<div class="sec"><h3>Overview</h3><div class="grid">${S("stage","Stage",STAGES)}${S("owner","Owner",OWNERS)}${S("health","Renewal outlook",Object.keys(HEALTH),"",Object.values(HEALTH))}${F("goLive","Go-live date","date")}${F("domains","Email domains, for matching Fathom calls (e.g. pnskids1.com)","text","w")}${F("contact.name","Point of contact")}${F("contact.role","Their role")}${F("contact.email","Email","email")}${F("contact.phone","Phone","tel")}</div></div>
 <div class="sec"><h3>Meetings <button class="mini blue" data-act="checkin">Log meeting today</button></h3>
 <div class="meta" style="margin:-4px 0 10px">${c.lastCheckin?"Last met "+esc(fmt(c.lastCheckin))+" · "+esc(ago(c.lastCheckin)):"No meeting logged yet"}</div>
 <div class="grid">${S("recurring","Recurring meeting set up?",["Yes","No"])}${S("checkinCadence","How often",Object.keys(CAD))}${F("lastCheckin","Last met","date")}${F("nextCheckin","Next meeting","date")}</div></div>
@@ -239,19 +249,27 @@ function renderPanel(){const c=draft,cl=c.checklist,done=cl.filter(x=>x.done).le
 <div class="sec"><h3>What they need</h3><div class="grid">${F("needs","What they need from us","textarea","w")}${F("instructions","Special instructions","textarea","w")}</div></div>
 <div class="sec"><h3>Deal</h3><div class="grid">${F("contractStart","First signed with us","date")}${F("renewal","Renewal date","date")}${F("terms","Deal terms","textarea","w")}</div></div>
 <div class="sec"><h3>Their tools</h3><div class="grid">${F("payroll","Payroll system")}${S("suite","Google or Microsoft",["Google","Microsoft","Both","Neither"])}${F("accounting","Accounting software")}${F("otherTools","Other tools (EHR, etc.)")}</div></div>
-<div class="sec"><h3>Links &amp; files</h3><div>${c.links.map((l,i)=>{const u=safeUrl(l);return `<div class="lk">${u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(l.label||u)}</a>`:`<span>${esc(l.label)}</span>`}<button class="x" data-rl="${i}" aria-label="Remove link">×</button></div>`}).join("")||'<div class="empty">Onboarding sheets, calendar templates, contracts…</div>'}</div>
-<div class="row"><input class="in" id="lLabel" placeholder="Label, e.g. Onboarding sheet"><input class="in" id="lUrl" type="url" placeholder="https://…"><button class="mini" data-act="link">Add link</button>${assets?`<label class="mini">Upload file<input type="file" id="up" hidden></label>`:""}</div></div>
+<div class="sec"><h3>Links &amp; files</h3><div>${c.links.map((l,i)=>{const u=safeUrl(l);const tag=l.path?'<span class="ft">File</span>':isDrive(u)?'<span class="ft drive">Google Drive</span>':'<span class="ft">Link</span>';
+  const a=l.path?`<a href="#" data-path="${esc(l.path)}" target="_blank" rel="noopener">${esc(l.label||"File")}</a>`:u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(l.label||u)}</a>`:`<span>${esc(l.label)}</span>`;
+  return `<div class="lk">${tag}${a}<button class="x" data-rl="${i}" aria-label="Remove">×</button></div>`}).join("")||'<div class="empty">Paste Google Drive links to onboarding sheets and templates, or upload files.</div>'}</div>
+<div class="row"><input class="in" id="lLabel" placeholder="Label, e.g. Onboarding sheet"><input class="in" id="lUrl" type="url" placeholder="Paste a Google Drive or other https link"><button class="mini" data-act="link">Add link</button><label class="mini">Upload file<input type="file" id="up" hidden></label></div></div>
 <div class="sec"><h3>Notes &amp; calls</h3>${isNew?'<div class="empty">Save the customer first, then add notes.</div>':`<textarea class="in" id="nText" placeholder="What happened? Paste call notes, decisions, follow-ups…"></textarea>
 <div class="row"><select class="in" id="nKind"><option>Note</option><option>Meeting</option><option>Call</option><option>Fathom summary</option><option>Email</option></select><input class="in" id="nDate" type="date" value="${today()}"><button class="mini" data-act="note">Add note</button></div><div class="meta">Meetings, calls and Fathom summaries also update "Last met".</div>`}
 <div id="nlist"></div></div>
 <div class="sec">${isNew?"":'<button class="mini danger" data-act="del">Delete customer</button>'}</div>
 </div>
 <div class="sf"><span class="st" id="st">${esc(stamp())}</span><button class="btn" data-act="close">Close</button><button class="btn pri" data-act="save">Save changes</button></div>`;
-  $("side").querySelector(".sb").scrollTop=top;renderNotes()}
+  $("side").querySelector(".sb").scrollTop=top;renderNotes();signLinks()}
+async function signLinks(){const as=[...$("side").querySelectorAll("a[data-path]")];if(!as.length)return;
+  const r=await SB.storage.from(BUCKET).createSignedUrls(as.map(a=>a.dataset.path),3600);
+  if(r.error||!r.data)return;r.data.forEach((d,i)=>{if(d.signedUrl&&/^https:\/\//.test(d.signedUrl))as[i].href=d.signedUrl})}
 
 function renderNotes(){const el=$("nlist");if(!el)return;
   const ns=notes.filter(n=>n.customerId===openId).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.at||0)-(a.at||0));
-  el.innerHTML=ns.map(n=>`<div class="note"><div class="meta">${esc(n.kind||"Note")} · ${esc(fmt(n.date))} · <span data-who="${esc(n.by||"")}">${esc(n.byLabel||"")}</span></div><p>${esc(n.text)}</p></div>`).join("")||(isNew?"":'<div class="empty">No notes yet.</div>');
+  el.innerHTML=ns.map(n=>{const src=/^https:\/\//.test(n.source||"")?` · <a href="${esc(n.source)}" target="_blank" rel="noopener">Open in Fathom</a>`:"";
+    const sg=Array.isArray(n.suggestions)?n.suggestions.filter(x=>x&&x.field&&SUGGESTABLE[x.field]):[];
+    const sgh=sg.length?`<div class="sugg"><b>Suggested updates from this call</b>${sg.map((x,i)=>`<div class="sg"><span>${esc(SUGGESTABLE[x.field])}: <strong>${esc(x.value)}</strong></span><button class="mini" data-apply="${esc(n.id)}|${i}">Apply</button></div>`).join("")}</div>`:"";
+    return `<div class="note"><div class="meta">${esc(n.kind||"Note")} · ${esc(fmt(n.date))} · <span data-who="${esc(n.by||"")}">${esc(n.byLabel||"")}</span>${src}</div><p>${esc(n.text)}</p>${sgh}</div>`}).join("")||(isNew?"":'<div class="empty">No notes yet.</div>');
   resolveNames()}
 function resolveNames(){}
 
@@ -301,10 +319,15 @@ const side=$("side");
 side.addEventListener("input",e=>{const k=e.target.dataset.f;if(k){setp(draft,k,e.target.value);dirty();if(/^schedules\.\d+\.runBy$/.test(k))renderPanel()}});
 side.addEventListener("change",async e=>{const t=e.target;
   if(t.dataset.ck!=null){draft.checklist[+t.dataset.ck].done=t.checked;dirty();renderPanel()}
-  if(t.id==="up"&&t.files[0]&&assets){const f=t.files[0];toast("Uploading "+f.name+"…");
-    try{const r=await assets.upload(f);draft.links.push({label:f.name,asset:r.id});renderPanel();await save()}catch(err){toast((err&&err.message)||"Upload failed")}}});
+  if(t.id==="up"&&t.files[0]){const f=t.files[0];if(f.size>50*1024*1024){toast("Files must be under 50 MB. Add a Google Drive link instead.");return}
+    if(isNew){toast("Save the customer first, then upload files.");return}
+    toast("Uploading "+f.name+"…");const path=openId+"/"+Date.now()+"-"+f.name.replace(/[^\w.\- ]+/g,"_");
+    try{const r=await SB.storage.from(BUCKET).upload(path,f,{contentType:f.type||undefined});if(r.error)throw r.error;
+      draft.links.push({label:f.name,path});renderPanel();await save()}catch(err){toast("Upload failed: "+((err&&err.message)||"error"))}}});
 side.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
   if(b.dataset.act){e.preventDefault();act(b.dataset.act,b)}
+  else if(b.dataset.apply){e.preventDefault();const [nid,i]=b.dataset.apply.split("|");const n=notes.find(x=>x.id===nid);const sgs=n&&Array.isArray(n.suggestions)?n.suggestions.filter(x=>x&&x.field&&SUGGESTABLE[x.field]):[];const sg=sgs[+i];
+    if(sg){const v=String(sg.value);setp(draft,sg.field,["needs","instructions","terms","otherTools"].includes(sg.field)&&get(draft,sg.field)?get(draft,sg.field)+"\n"+v:v);dirty();renderPanel();toast("Added to the form. Click Save changes to keep it.")}}
   else if(b.dataset.rm!=null){e.preventDefault();draft.checklist.splice(+b.dataset.rm,1);dirty();renderPanel()}
   else if(b.dataset.rl!=null){e.preventDefault();draft.links.splice(+b.dataset.rl,1);dirty();renderPanel()}});
 const tick=setInterval(()=>{renderBoard();renderDue()},36e5);
@@ -319,15 +342,29 @@ const store={
     const r=await SB.from("customers").update({data:next}).eq("id",id);if(r.error)throw r.error;custs[id]=next;renderBoard();renderDue()},
   async delCust(id){const r=await SB.from("customers").delete().eq("id",id);if(r.error)throw r.error;delete custs[id];notes=notes.filter(n=>n.customerId!==id);renderBoard();renderDue()},
   async addNote(id,obj){const r=await SB.from("notes").insert({id,customer_id:obj.customerId,data:obj});if(r.error)throw r.error;notes.push({id,...obj});if(openId)renderNotes()},
-  async loadAll(){const [a,b]=await Promise.all([SB.from("customers").select("id,data"),SB.from("notes").select("id,data")]);
-    if(a.error)throw a.error;if(b.error)throw b.error;
-    custs={};a.data.forEach(r=>{custs[r.id]=r.data});notes=b.data.map(r=>({id:r.id,...r.data}));loaded=true;renderBoard();renderDue();if(openId)renderNotes()}
+  async loadAll(){const [a,b,c]=await Promise.all([SB.from("customers").select("id,data"),SB.from("notes").select("id,data"),SB.from("meeting_inbox").select("id,data")]);
+    if(a.error)throw a.error;if(b.error)throw b.error;inbox=c.error?[]:c.data.map(r=>({id:r.id,...r.data}));
+    custs={};a.data.forEach(r=>{custs[r.id]=r.data});notes=b.data.map(r=>({id:r.id,...r.data}));loaded=true;renderBoard();renderDue();renderInbox();if(openId)renderNotes()}
 };
 function showGate(msg){$("gate").hidden=false;$("gmsg").textContent=msg||"";$("who").hidden=true}
 async function signIn(){$("gbtn").disabled=true;
   const r=await SB.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname,queryParams:{hd:DOMAIN,prompt:"select_account"}}});
   if(r.error){$("gbtn").disabled=false;showGate("Couldn't start Google sign-in: "+r.error.message)}}
-let started=false,reloadT=null;
+let started=false,reloadT=null,inbox=[];
+function renderInbox(){const el=$("inbox");if(!inbox.length){el.hidden=true;el.innerHTML="";return}el.hidden=false;
+  const opts=Object.entries(custs).sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||"")).map(([id,c])=>`<option value="${esc(id)}">${esc(c.name||id)}</option>`).join("");
+  el.innerHTML=`<h2>${inbox.length} Fathom call${inbox.length>1?"s":""} need${inbox.length>1?"":"s"} a customer</h2>`+inbox.sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(m=>`<div class="ib"><div><b>${esc(m.title||"Untitled call")}</b><div class="meta">${esc(fmt(m.date))} · ${esc((m.domains||[]).join(", ")||"no outside emails")} · ${esc(m.byLabel||"")}</div></div>
+  <select data-ibsel="${esc(m.id)}" aria-label="Customer"><option value="">Choose customer…</option>${opts}</select><button class="go" data-ibgo="${esc(m.id)}">File it</button><button data-ibx="${esc(m.id)}">Not a customer call</button></div>`).join("")}
+$("inbox").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
+  try{if(b.dataset.ibx){const r=await SB.from("meeting_inbox").delete().eq("id",b.dataset.ibx);if(r.error)throw r.error;inbox=inbox.filter(m=>m.id!==b.dataset.ibx);renderInbox();return}
+    if(b.dataset.ibgo){const id=b.dataset.ibgo,m=inbox.find(x=>x.id===id),cid=$("inbox").querySelector(`select[data-ibsel="${CSS.escape(id)}"]`).value;if(!m||!cid){toast("Choose a customer first.");return}
+      b.disabled=true;const note={...m.note,customerId:cid};
+      const r=await SB.from("notes").upsert({id:m.noteId,customer_id:cid,data:note},{onConflict:"id",ignoreDuplicates:true});if(r.error)throw r.error;
+      const cur=custs[cid]||{};const ch={updatedAt:Date.now()};if(note.date&&(!cur.lastCheckin||note.date>cur.lastCheckin))ch.lastCheckin=note.date;
+      const have=String(cur.domains||"").toLowerCase().split(/[\s,]+/).filter(Boolean);const add=(m.domains||[]).filter(d=>!have.includes(d)&&!/^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|me|aol|msn|proton|protonmail)\./.test(d));if(add.length)ch.domains=[...have,...add].join(", ");
+      await store.updateCust(cid,ch);const d=await SB.from("meeting_inbox").delete().eq("id",id);if(d.error)throw d.error;
+      inbox=inbox.filter(x=>x.id!==id);renderInbox();await store.loadAll();toast("Filed under "+(custs[cid].name||"customer")+(add.length?". Future calls from "+add.join(", ")+" will match automatically.":""))}}
+  catch(err){b.disabled=false;toast("Couldn't do that: "+((err&&err.message)||"error"))}});
 async function start(session){const email=(session.user.email||"").toLowerCase();
   if(!email.endsWith("@"+DOMAIN)){await SB.auth.signOut();showGate("That account isn't a @"+DOMAIN+" account. Sign in with your Soonest Google account.");return}
   me={email,name:(session.user.user_metadata&&(session.user.user_metadata.full_name||session.user.user_metadata.name))||""};
@@ -335,7 +372,8 @@ async function start(session){const email=(session.user.email||"").toLowerCase()
   if(started)return;started=true;
   try{await store.loadAll()}catch(e){$("msg").textContent="Couldn't load customers: "+((e&&e.message)||"error")}
   SB.channel("cs-board").on("postgres_changes",{event:"*",schema:"public",table:"customers"},()=>{clearTimeout(reloadT);reloadT=setTimeout(()=>store.loadAll().catch(()=>{}),400)})
-    .on("postgres_changes",{event:"*",schema:"public",table:"notes"},()=>{clearTimeout(reloadT);reloadT=setTimeout(()=>store.loadAll().catch(()=>{}),400)}).subscribe();
+    .on("postgres_changes",{event:"*",schema:"public",table:"notes"},()=>{clearTimeout(reloadT);reloadT=setTimeout(()=>store.loadAll().catch(()=>{}),400)})
+    .on("postgres_changes",{event:"*",schema:"public",table:"meeting_inbox"},()=>{clearTimeout(reloadT);reloadT=setTimeout(()=>store.loadAll().catch(()=>{}),400)}).subscribe();
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)store.loadAll().catch(()=>{})})}
 $("gbtn").addEventListener("click",signIn);
 $("signout").addEventListener("click",async()=>{await SB.auth.signOut();location.reload()});
