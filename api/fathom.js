@@ -86,7 +86,7 @@ function matchCustomer(customers, meeting, domains, people) {
   return null;
 }
 
-async function suggest(meeting, customer, summary) {
+async function suggest(meeting, customer, summary, transcript) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key || !customer) return [];
   const known = {};
@@ -99,17 +99,18 @@ Customer: ${customer.data.name}
 Fields already on file (JSON): ${JSON.stringify(known)}
 Allowed fields: ${SUGGESTABLE.join(", ")}
 Dates must be YYYY-MM-DD. suite must be one of Google, Microsoft, Both, Neither. recurring must be Yes or No. trained must be one of "Nobody yet", "Admins only", "Everyone". checkinCadence must be one of Weekly, "Every 2 weeks", Monthly, "Every 2 months", Quarterly.
-Only suggest a field when the meeting clearly states it about this customer and it is new or different from what's on file. Never guess.
+Only suggest a field when the meeting clearly states it about this customer (for example they say which payroll system or EHR they use, who their point of contact is, or when they renew) and it is new or different from what's on file. Never guess, and ignore anything said about Soonest itself or other companies.
 Reply with only a JSON array like [{"field":"payroll","value":"ADP"}], or [] if nothing qualifies.
 
 Meeting: ${meeting.title || meeting.meeting_title} on ${meeting.recording_start_time}
 Summary:
-${summary.slice(0, 12000)}`;
+${summary.slice(0, 12000)}
+${transcript ? `\nTranscript:\n${transcript.slice(0, 90000)}` : ""}`;
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 800, messages: [{ role: "user", content: prompt }] })
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 1200, messages: [{ role: "user", content: prompt }] })
     });
     if (!res.ok) return [];
     const out = await res.json();
@@ -148,6 +149,9 @@ export async function POST(request) {
   const noteId = `fathom-${meetingKey}`;
 
   const summary = stripLinks(meeting.default_summary && meeting.default_summary.markdown_formatted);
+  // Read for details only; the full transcript is never saved on the board.
+  const transcript = (Array.isArray(meeting.transcript) ? meeting.transcript : [])
+    .map(t => `${(t.speaker && t.speaker.display_name) || "Speaker"}: ${t.text || ""}`).join("\n");
   const actions = (meeting.action_items || []).filter(a => a && a.description)
     .map(a => `- ${a.description}${a.assignee && a.assignee.name ? ` (${a.assignee.name})` : ""}`);
   const text = [`${meeting.title || meeting.meeting_title || "Fathom call"}`, summary, actions.length ? `Action items:\n${actions.join("\n")}` : ""]
@@ -169,21 +173,33 @@ export async function POST(request) {
   }
 
   note.customerId = customer.id;
-  note.suggestions = await suggest(meeting, customer, summary + (actions.length ? `\n\nAction items:\n${actions.join("\n")}` : ""));
+  const found = await suggest(meeting, customer, summary + (actions.length ? `\n\nAction items:\n${actions.join("\n")}` : ""), transcript);
+  // Blank fields are filled in automatically; anything that would change an existing value waits for someone to click Apply.
+  const getF = (o, f) => f.split(".").reduce((a, p) => (a == null ? a : a[p]), o);
+  const autoFill = found.filter(x => !getF(customer.data, x.field));
+  note.suggestions = found.filter(x => getF(customer.data, x.field));
+  if (autoFill.length) note.filledIn = autoFill;
   await sb("notes?on_conflict=id", {
     method: "POST",
     headers: { Prefer: "resolution=ignore-duplicates" },
     body: JSON.stringify({ id: noteId, customer_id: customer.id, data: note })
   });
 
-  if (!customer.data.lastCheckin || date > customer.data.lastCheckin) {
+  const needsDate = !customer.data.lastCheckin || date > customer.data.lastCheckin;
+  if (needsDate || autoFill.length) {
     const fresh = await sb(`customers?select=data&id=eq.${encodeURIComponent(customer.id)}`);
-    const cur = (fresh && fresh[0] && fresh[0].data) || customer.data;
-    if (!cur.lastCheckin || date > cur.lastCheckin) {
-      await sb(`customers?id=eq.${encodeURIComponent(customer.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ data: { ...cur, lastCheckin: date, updatedAt: Date.now() } })
-      });
+    const next = { ...((fresh && fresh[0] && fresh[0].data) || customer.data) };
+    let changed = false;
+    if (!next.lastCheckin || date > next.lastCheckin) { next.lastCheckin = date; changed = true; }
+    for (const { field, value } of autoFill) {
+      if (getF(next, field)) continue;
+      if (field.startsWith("contact.")) { next.contact = { ...(next.contact || {}), [field.split(".")[1]]: value }; }
+      else next[field] = value;
+      changed = true;
+    }
+    if (changed) {
+      next.updatedAt = Date.now();
+      await sb(`customers?id=eq.${encodeURIComponent(customer.id)}`, { method: "PATCH", body: JSON.stringify({ data: next }) });
     }
   }
   return json(200, { filed: customer.id, id: noteId });

@@ -29,6 +29,6 @@ The database password, the Supabase **secret** key, or the Google OAuth client s
 
 ## Fathom calls
 
-Each person who records calls adds a webhook in their own Fathom settings (Settings → API Access → Manage → Add Webhook) pointing to `https://soonest-customer-success.vercel.app/api/fathom`, with the summary and action items included. Each webhook's secret (`whsec_...`) goes into the Vercel environment variable `FATHOM_WEBHOOK_SECRETS`, comma-separated. `SUPABASE_SECRET_KEY` must also be set. `ANTHROPIC_API_KEY` is optional and turns on suggested field updates.
+Each person who records calls adds a webhook in their own Fathom settings (Settings → API Access → Manage → Add Webhook) pointing to `https://soonest-customer-success.vercel.app/api/fathom`, with the summary, action items and transcript included. Each webhook's secret (`whsec_...`) goes into the Vercel environment variable `FATHOM_WEBHOOK_SECRETS`, comma-separated. `SUPABASE_SECRET_KEY` must also be set. `ANTHROPIC_API_KEY` is optional: with it, each call's summary and transcript are read for details (payroll system, contacts, tools, dates). Blank fields are filled in automatically and listed on the note; changes to existing values show as suggestions to apply. The transcript itself is never stored.
 
 Calls are matched by outside attendees' email domains (the customer's "Email domains" field), then HubSpot matches, then the meeting title. Internal-only calls are skipped. Anything unmatched shows at the top of the board to be filed by hand, and its domain is remembered.

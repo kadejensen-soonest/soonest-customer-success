@@ -277,8 +277,10 @@ function renderNotes(){renderHistory();const el=$("nlist");if(!el)return;
   const ns=notes.filter(n=>n.customerId===openId).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.at||0)-(a.at||0));
   el.innerHTML=ns.map(n=>{const src=/^https:\/\//.test(n.source||"")?` · <a href="${esc(n.source)}" target="_blank" rel="noopener">Open in Fathom</a>`:"";
     const sg=Array.isArray(n.suggestions)?n.suggestions.filter(x=>x&&x.field&&SUGGESTABLE[x.field]):[];
-    const sgh=sg.length?`<div class="sugg"><b>Suggested updates from this call</b>${sg.map((x,i)=>`<div class="sg"><span>${esc(SUGGESTABLE[x.field])}: <strong>${esc(x.value)}</strong></span><button class="mini" data-apply="${esc(n.id)}|${i}">Apply</button></div>`).join("")}</div>`:"";
-    return `<div class="note"><div class="meta">${esc(n.kind||"Note")} · ${esc(fmt(n.date))} · <span data-who="${esc(n.by||"")}">${esc(n.byLabel||"")}</span>${src}</div><p>${esc(n.text)}</p>${sgh}</div>`}).join("")||(isNew?"":'<div class="empty">No notes yet.</div>');
+    const fi=Array.isArray(n.filledIn)?n.filledIn.filter(x=>x&&x.field&&SUGGESTABLE[x.field]):[];
+    const fih=fi.length?`<div class="sugg"><b>Filled in automatically from this call</b>${fi.map(x=>`<div class="sg"><span>${esc(SUGGESTABLE[x.field])}: <strong>${esc(x.value)}</strong></span></div>`).join("")}</div>`:"";
+    const sgh=sg.length?`<div class="sugg"><b>Suggested changes from this call (would replace what's on file)</b>${sg.map((x,i)=>`<div class="sg"><span>${esc(SUGGESTABLE[x.field])}: <strong>${esc(x.value)}</strong></span><button class="mini" data-apply="${esc(n.id)}|${i}">Apply</button></div>`).join("")}</div>`:"";
+    return `<div class="note"><div class="meta">${esc(n.kind||"Note")} · ${esc(fmt(n.date))} · <span data-who="${esc(n.by||"")}">${esc(n.byLabel||"")}</span>${src}</div><p>${esc(n.text)}</p>${fih}${sgh}</div>`}).join("")||(isNew?"":'<div class="empty">No notes yet.</div>');
   resolveNames()}
 function resolveNames(){}
 
