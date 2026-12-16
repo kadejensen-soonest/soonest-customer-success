@@ -117,7 +117,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cu
 <div class="bar">
 <input id="q" type="search" placeholder="Search customers, contacts, notes…" aria-label="Search">
 <select id="fo" aria-label="Owner"><option value="">All owners</option><option>Kade</option><option>Hugo</option><option>Jason</option></select>
-<label class="chk"><input type="checkbox" id="showLost"> Show lost</label>
+<label class="chk"><input type="checkbox" id="showPros"> Show prospects</label><label class="chk"><input type="checkbox" id="showLost"> Show lost</label>
 <button class="btn pri" id="add">+ New customer</button>
 </div>
 <p class="msg" id="msg">Loading customers…</p>
@@ -157,7 +157,8 @@ textarea{resize:vertical;min-height:84px}
 <div class="toast" id="toast" role="status"></div>
 
 <script>{
-const STAGES=["Signed","Building schedule","Training","First schedule live","Live","At risk","Lost"];
+const STAGES=["Prospect","Signed","Building schedule","Training","First schedule live","Live","At risk","Lost"];
+const FREE_MAIL=/^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|me|aol|msn|proton|protonmail)\./;
 const OWNERS=["Kade","Hugo","Jason"];
 const CAD={"Weekly":[0,7],"Every 2 weeks":[0,14],"Monthly":[1,0],"Every 2 months":[2,0],"Quarterly":[3,0]};
 const HEALTH={green:"Green: likely to renew",yellow:"Yellow: watch",red:"Red: renewal at risk"};
@@ -184,7 +185,7 @@ const scheds=c=>Array.isArray(c.schedules)?c.schedules:(c.runBy||c.nextRun?[{lab
 let db=true,assets=null,me=null,custs={},notes=[],openId=null,draft=null,orig=null,loaded=false,isNew=false,dirtyF=false,closeArm=false,dragId=null;
 const toast=t=>{const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",2800)};
 
-function dueItems(){const out=[];for(const [id,c] of Object.entries(custs)){if(c.stage==="Lost")continue;const name=c.name||"Untitled";
+function dueItems(){const out=[];for(const [id,c] of Object.entries(custs)){if(c.stage==="Lost"||c.stage==="Prospect")continue;const name=c.name||"Untitled";
   const push=(date,what,win)=>{if(date&&days(date)<=win)out.push({id,name,date,what})};
   scheds(c).forEach(s=>{const lbl=s.label?" ("+s.label+")":"";push(s.nextRun,s.runBy==="Group"?"Confirm "+(s.person||"they")+" ran the schedule"+lbl:"Run the schedule"+lbl,14)});
   push(c.nextCheckin,"Meeting",14);push(c.renewal,"Renewal",60);
@@ -210,9 +211,9 @@ function card(id,c){const p=Math.round(doneFrac(c)*100),tags=[],ss=scheds(c),h=H
   ${tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("")}${late?'<span class="tag hot">Overdue</span>':""}
   <div class="prog" title="Onboarding checklist ${p}% done"><i style="width:${p}%"></i></div>
   <span class="dot ${h}" title="${esc(HEALTH[h])}" aria-label="${esc(HEALTH[h])}"></span></button>`}
-function renderBoard(){if(!loaded)return;const q=$("q").value.trim().toLowerCase(),fo=$("fo").value,lost=$("showLost").checked;
+function renderBoard(){if(!loaded)return;const q=$("q").value.trim().toLowerCase(),fo=$("fo").value,lost=$("showLost").checked,pros=$("showPros").checked;
   const list=Object.entries(custs).filter(([id,c])=>(!fo||c.owner===fo)&&(!q||[c.name,c.contact&&c.contact.name,c.contact&&c.contact.email,c.instructions,c.needs,c.terms,c.payroll,c.accounting,c.otherTools,scheds(c).map(s=>s.person+" "+s.label).join(" "),noteText(id)].join(" ").toLowerCase().includes(q)));
-  $("board").innerHTML=STAGES.filter(s=>s!=="Lost"||lost).map(s=>{const cs=list.filter(([,c])=>(STAGES.includes(c.stage)?c.stage:"Signed")===s).sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||""));
+  $("board").innerHTML=STAGES.filter(s=>(s!=="Lost"||lost)&&(s!=="Prospect"||pros)).map(s=>{const cs=list.filter(([,c])=>(STAGES.includes(c.stage)?c.stage:"Signed")===s).sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||""));
     return `<section class="lane" data-stage="${esc(s)}"><h2>${esc(s)} <span>${cs.length}</span></h2>${cs.map(([id,c])=>card(id,c)).join("")||'<div class="empty">No customers</div>'}</section>`}).join("");
   $("msg").textContent=Object.keys(custs).length?"":"No customers yet. Add the first one with + New customer."}
 
@@ -240,7 +241,7 @@ function schedBlock(s,i){const P="schedules."+i+".";return `<div class="sch"><di
 function renderPanel(){const c=draft,cl=c.checklist,done=cl.filter(x=>x.done).length,old=$("side").querySelector(".sb"),top=old?old.scrollTop:0;
   $("side").innerHTML=`<div class="sh"><input data-f="name" value="${esc(c.name)}" aria-label="Customer name" placeholder="Customer name"><button class="mini" data-act="close">Close</button></div>
 <div class="sb">
-<div class="sec"><h3>Overview</h3><div class="grid">${S("stage","Stage",STAGES)}${S("owner","Owner",OWNERS)}${S("health","Renewal outlook",Object.keys(HEALTH),"",Object.values(HEALTH))}${F("goLive","Go-live date","date")}${F("domains","Email domains, for matching Fathom calls (e.g. pnskids1.com)","text","w")}${F("contact.name","Point of contact")}${F("contact.role","Their role")}${F("contact.email","Email","email")}${F("contact.phone","Phone","tel")}</div></div>
+<div class="sec"><h3>Overview</h3><div class="grid">${S("stage","Stage",STAGES)}${S("owner","Owner",OWNERS)}${S("health","Renewal outlook",Object.keys(HEALTH),"",Object.values(HEALTH))}${F("goLive","Go-live date","date")}${F("domains","Email domains, for matching Fathom calls (e.g. pnskids1.com)","text","w")}${F("emails","Other emails they meet from (e.g. personal Gmail addresses)","text","w")}${F("aliases","Also known as: names or abbreviations used in meeting titles (e.g. PNS)","text","w")}${F("contact.name","Point of contact")}${F("contact.role","Their role")}${F("contact.email","Email","email")}${F("contact.phone","Phone","tel")}</div></div>
 <div class="sec"><h3>Meetings <button class="mini blue" data-act="checkin">Log meeting today</button></h3>
 <div class="meta" style="margin:-4px 0 10px">${c.lastCheckin?"Last met "+esc(fmt(c.lastCheckin))+" · "+esc(ago(c.lastCheckin)):"No meeting logged yet"}</div>
 <div class="grid">${S("recurring","Recurring meeting set up?",["Yes","No"])}${S("checkinCadence","How often",Object.keys(CAD))}${F("lastCheckin","Last met","date")}${F("nextCheckin","Next meeting","date")}</div>
@@ -255,7 +256,7 @@ function renderPanel(){const c=draft,cl=c.checklist,done=cl.filter(x=>x.done).le
 <div class="sec"><h3>Links &amp; files</h3><div>${c.links.map((l,i)=>{const u=safeUrl(l);const tag=l.path?'<span class="ft">File</span>':isDrive(u)?'<span class="ft drive">Google Drive</span>':'<span class="ft">Link</span>';
   const a=l.path?`<a href="#" data-path="${esc(l.path)}" target="_blank" rel="noopener">${esc(l.label||"File")}</a>`:u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(l.label||u)}</a>`:`<span>${esc(l.label)}</span>`;
   return `<div class="lk">${tag}${a}<button class="x" data-rl="${i}" aria-label="Remove">×</button></div>`}).join("")||'<div class="empty">Paste Google Drive links to onboarding sheets and templates, or upload files.</div>'}</div>
-<div class="row"><input class="in" id="lLabel" placeholder="Label, e.g. Onboarding sheet"><input class="in" id="lUrl" type="url" placeholder="Paste a Google Drive or other https link"><button class="mini" data-act="link">Add link</button><label class="mini">Upload file<input type="file" id="up" hidden></label></div></div>
+<div class="row"><input class="in" id="lLabel" placeholder="Label, e.g. Onboarding sheet"><input class="in" id="lUrl" type="url" placeholder="Paste a Google Drive or other https link"><button class="mini" data-act="link">Add link</button><button class="mini drivebtn" data-act="drive">Add from Google Drive</button><label class="mini">Upload file<input type="file" id="up" hidden></label></div></div>
 <div class="sec"><h3>Notes &amp; calls</h3>${isNew?'<div class="empty">Save the customer first, then add notes.</div>':`<textarea class="in" id="nText" placeholder="What happened? Paste call notes, decisions, follow-ups…"></textarea>
 <div class="row"><select class="in" id="nKind"><option>Note</option><option>Meeting</option><option>Call</option><option>Fathom summary</option><option>Email</option></select><input class="in" id="nDate" type="date" value="${today()}"><button class="mini" data-act="note">Add note</button></div><div class="meta">Meetings, calls and Fathom summaries also update "Last met".</div>`}
 <div id="nlist"></div></div>
@@ -300,6 +301,7 @@ async function act(a,btn){const i=+btn.dataset.i;
   if(a==="rmsched"){draft.schedules.splice(i,1);dirty();return renderPanel()}
   if(a==="checkin"){draft.lastCheckin=today();if(draft.checkinCadence)draft.nextCheckin=addCad(today(),draft.checkinCadence);renderPanel();return save()}
   if(a==="step"){const t=$("newStep").value.trim();if(!t)return;draft.checklist.push({t,done:false});dirty();return renderPanel()}
+  if(a==="drive")return pickFromDrive();
   if(a==="link"){const label=$("lLabel").value.trim(),url=$("lUrl").value.trim();if(!/^https:\/\//i.test(url)){toast("Links need to start with https://");return}
     draft.links.push({label:label||url,url});dirty();return renderPanel()}
   if(a==="note"){const text=$("nText").value.trim();if(!text)return;btn.disabled=true;const kind=$("nKind").value,date=$("nDate").value||today();
@@ -319,7 +321,7 @@ board.addEventListener("dragover",e=>{const l=e.target.closest(".lane");if(!l||!
 board.addEventListener("dragleave",e=>{const l=e.target.closest(".lane");if(l&&!l.contains(e.relatedTarget))l.classList.remove("over")});
 board.addEventListener("drop",e=>{const l=e.target.closest(".lane");if(!l||!dragId)return;e.preventDefault();const id=dragId;dragId=null;l.classList.remove("over");moveStage(id,l.dataset.stage)});
 $("due").addEventListener("click",e=>{const c=e.target.closest("button[data-id]");if(c)openCust(c.dataset.id)});
-["q","fo","showLost"].forEach(id=>$(id).addEventListener("input",renderBoard));
+["q","fo","showLost","showPros"].forEach(id=>$(id).addEventListener("input",renderBoard));
 $("add").addEventListener("click",()=>openCust("c"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),{name:"",stage:"Signed",owner:"",health:"green",schedules:[blankSched()],checklist:STEPS.map(t=>({t,done:false})),links:[]}));
 $("scrim").addEventListener("click",()=>closePanel());
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&openId)closePanel()});
@@ -359,19 +361,56 @@ async function signIn(){$("gbtn").disabled=true;
   const r=await SB.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname,queryParams:{hd:DOMAIN,prompt:"select_account"}}});
   if(r.error){$("gbtn").disabled=false;showGate("Couldn't start Google sign-in: "+r.error.message)}}
 let started=false,reloadT=null,inbox=[];
+const G=(CFG.google)||{};
+function loadScript(src){return new Promise((res,rej)=>{if(document.querySelector(`script[src="${src}"]`)&&(src.includes("api.js")?window.gapi:window.google&&window.google.accounts))return res();const x=document.createElement("script");x.src=src;x.async=true;x.onload=()=>res();x.onerror=()=>rej(new Error("Couldn't load Google Drive"));document.head.appendChild(x)})}
+let gToken=null,gExp=0;
+function driveToken(){return new Promise((res,rej)=>{if(gToken&&Date.now()<gExp)return res(gToken);
+  const tc=google.accounts.oauth2.initTokenClient({client_id:G.clientId,scope:"https://www.googleapis.com/auth/drive.file",hint:me&&me.email,
+    callback:r=>{if(r.error)return rej(new Error(r.error_description||r.error));gToken=r.access_token;gExp=Date.now()+((r.expires_in||3600)-60)*1000;res(gToken)},
+    error_callback:e=>rej(new Error(e&&e.type==="popup_closed"?"Google sign-in window was closed":"Google sign-in didn't finish"))});
+  tc.requestAccessToken({prompt:""})})}
+async function pickFromDrive(){if(!G.clientId||!G.apiKey||!G.appId){toast("The Google Drive picker isn't set up yet.");return}
+  if(!openId||!draft)return;const cid=openId;
+  try{await Promise.all([loadScript("https://apis.google.com/js/api.js"),loadScript("https://accounts.google.com/gsi/client")]);
+    await new Promise((res,rej)=>gapi.load("picker",{callback:res,onerror:()=>rej(new Error("Couldn't load the Drive picker"))}));
+    const token=await driveToken();const P=google.picker;
+    const mine=new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(true);
+    const shared=new P.DocsView(P.ViewId.DOCS).setEnableDrives(true).setIncludeFolders(true).setSelectFolderEnabled(true);
+    new P.PickerBuilder().addView(mine).addView(shared).enableFeature(P.Feature.MULTISELECT_ENABLED).enableFeature(P.Feature.SUPPORT_DRIVES)
+      .setOAuthToken(token).setDeveloperKey(G.apiKey).setAppId(G.appId).setOrigin(location.origin).setTitle("Add Google Drive files to this customer")
+      .setCallback(d=>{if(d[P.Response.ACTION]!==P.Action.PICKED||openId!==cid||!draft)return;
+        const docs=d[P.Response.DOCUMENTS]||[];let n=0;
+        docs.forEach(doc=>{const url=doc[P.Document.URL],name=doc[P.Document.NAME];if(/^https:\/\//.test(url||"")&&!draft.links.some(l=>l.url===url)){draft.links.push({label:name||"Google Drive file",url,driveId:doc[P.Document.ID]});n++}});
+        if(n){renderPanel();save()}}).build().setVisible(true)}
+  catch(err){toast((err&&err.message)||"Google Drive didn't open")}}
 function renderInbox(){const el=$("inbox");if(!inbox.length){el.hidden=true;el.innerHTML="";return}el.hidden=false;
-  const opts=Object.entries(custs).sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||"")).map(([id,c])=>`<option value="${esc(id)}">${esc(c.name||id)}</option>`).join("");
-  el.innerHTML=`<h2>${inbox.length} Fathom call${inbox.length>1?"s":""} need${inbox.length>1?"":"s"} a customer</h2>`+inbox.sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(m=>`<div class="ib"><div><b>${esc(m.title||"Untitled call")}</b><div class="meta">${esc(fmt(m.date))} · ${esc((m.domains||[]).join(", ")||"no outside emails")} · ${esc(m.byLabel||"")}</div></div>
-  <select data-ibsel="${esc(m.id)}" aria-label="Customer"><option value="">Choose customer…</option>${opts}</select><button class="go" data-ibgo="${esc(m.id)}">File it</button><button data-ibx="${esc(m.id)}">Not a customer call</button></div>`).join("")}
+  const list=Object.entries(custs).sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||""));
+  const og=(lbl,f)=>{const o=list.filter(([,c])=>f(c)).map(([id,c])=>`<option value="${esc(id)}">${esc(c.name||id)}</option>`).join("");return o?`<optgroup label="${lbl}">${o}</optgroup>`:""};
+  const opts=og("Customers",c=>c.stage!=="Prospect"&&c.stage!=="Lost")+og("Prospects",c=>c.stage==="Prospect")+og("Lost",c=>c.stage==="Lost");
+  el.innerHTML=`<h2>${inbox.length} Fathom call${inbox.length>1?"s":""} to review</h2><div class="meta" style="margin:0 0 4px">These didn't match a customer. File each one, start tracking it as a prospect, or mark it not relevant.</div>`+inbox.sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(m=>{
+    const who=(m.people||[]).map(p=>p.name?`${p.name} (${p.email})`:p.email).join(", ")||(m.domains||[]).join(", ")||"no outside attendees listed";
+    return `<div class="ib"><div><b>${esc(m.title||"Untitled call")}</b><div class="meta">${esc(fmt(m.date))} · ${esc(m.byLabel||"")}${m.note&&/^https:\/\//.test(m.note.source||"")?` · <a href="${esc(m.note.source)}" target="_blank" rel="noopener">Open recording</a>`:""}</div><div class="meta">With: ${esc(who)}</div></div>
+  <select data-ibsel="${esc(m.id)}" aria-label="Customer or prospect"><option value="">File under…</option>${opts}</select><button class="go" data-ibgo="${esc(m.id)}">File it</button><button data-ibnew="${esc(m.id)}">New prospect</button><button data-ibx="${esc(m.id)}">Not relevant</button></div>`}).join("")}
+function guessName(m){const crm=m.crm&&m.crm[0];if(crm)return crm;const d=(m.domains||[])[0];if(d){const r=d.split(".")[0];return r.charAt(0).toUpperCase()+r.slice(1)}return String(m.title||"New prospect").slice(0,60)}
+function slugify(t){return (String(t).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40)||"prospect")+"-"+Date.now().toString(36).slice(-4)}
+async function fileMeeting(m,cid){const note={...m.note,customerId:cid};
+  const r=await SB.from("notes").upsert({id:m.noteId,customer_id:cid,data:note},{onConflict:"id",ignoreDuplicates:true});if(r.error)throw r.error;
+  const cur=(await store.getCust(cid))||{};const ch={updatedAt:Date.now()};if(note.date&&(!cur.lastCheckin||note.date>cur.lastCheckin))ch.lastCheckin=note.date;
+  const split=v=>String(v||"").toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const hd=split(cur.domains),he=split(cur.emails);
+  const addD=(m.domains||[]).filter(d=>!hd.includes(d)&&!FREE_MAIL.test(d));
+  const addE=(m.people||[]).map(p=>String(p.email||"").toLowerCase()).filter(e=>e&&FREE_MAIL.test(e.split("@")[1]||"")&&!he.includes(e));
+  if(addD.length)ch.domains=[...hd,...addD].join(", ");if(addE.length)ch.emails=[...he,...addE].join(", ");
+  await store.updateCust(cid,ch);const d=await SB.from("meeting_inbox").delete().eq("id",m.id);if(d.error)throw d.error;
+  inbox=inbox.filter(x=>x.id!==m.id);renderInbox();await store.loadAll();return [...addD,...addE]}
 $("inbox").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
-  try{if(b.dataset.ibx){const r=await SB.from("meeting_inbox").delete().eq("id",b.dataset.ibx);if(r.error)throw r.error;inbox=inbox.filter(m=>m.id!==b.dataset.ibx);renderInbox();return}
-    if(b.dataset.ibgo){const id=b.dataset.ibgo,m=inbox.find(x=>x.id===id),cid=$("inbox").querySelector(`select[data-ibsel="${CSS.escape(id)}"]`).value;if(!m||!cid){toast("Choose a customer first.");return}
-      b.disabled=true;const note={...m.note,customerId:cid};
-      const r=await SB.from("notes").upsert({id:m.noteId,customer_id:cid,data:note},{onConflict:"id",ignoreDuplicates:true});if(r.error)throw r.error;
-      const cur=custs[cid]||{};const ch={updatedAt:Date.now()};if(note.date&&(!cur.lastCheckin||note.date>cur.lastCheckin))ch.lastCheckin=note.date;
-      const have=String(cur.domains||"").toLowerCase().split(/[\s,]+/).filter(Boolean);const add=(m.domains||[]).filter(d=>!have.includes(d)&&!/^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|me|aol|msn|proton|protonmail)\./.test(d));if(add.length)ch.domains=[...have,...add].join(", ");
-      await store.updateCust(cid,ch);const d=await SB.from("meeting_inbox").delete().eq("id",id);if(d.error)throw d.error;
-      inbox=inbox.filter(x=>x.id!==id);renderInbox();await store.loadAll();toast("Filed under "+(custs[cid].name||"customer")+(add.length?". Future calls from "+add.join(", ")+" will match automatically.":""))}}
+  try{if(b.dataset.ibx){const r=await SB.from("meeting_inbox").delete().eq("id",b.dataset.ibx);if(r.error)throw r.error;inbox=inbox.filter(m=>m.id!==b.dataset.ibx);renderInbox();toast("Removed. It won't come back.");return}
+    if(b.dataset.ibnew){const m=inbox.find(x=>x.id===b.dataset.ibnew);if(!m)return;const name=window.prompt("Prospect name (the group or practice):",guessName(m));if(!name||!name.trim())return;
+      b.disabled=true;const cid=slugify(name);const now=Date.now();
+      await store.insertCust(cid,{name:name.trim(),stage:"Prospect",owner:"",health:"green",schedules:[blankSched()],checklist:STEPS.map(t=>({t,done:false})),links:[],createdAt:now,updatedAt:now});
+      const learned=await fileMeeting(m,cid);$("showPros").checked=true;renderBoard();toast("Added "+name.trim()+" as a prospect"+(learned.length?". Calls from "+learned.join(", ")+" will match it from now on.":"."));return}
+    if(b.dataset.ibgo){const m=inbox.find(x=>x.id===b.dataset.ibgo),cid=$("inbox").querySelector(`select[data-ibsel="${CSS.escape(b.dataset.ibgo)}"]`).value;if(!m||!cid){toast("Choose who it's with first.");return}
+      b.disabled=true;const learned=await fileMeeting(m,cid);toast("Filed under "+(custs[cid].name||"customer")+(learned.length?". Calls from "+learned.join(", ")+" will match automatically.":""))}}
   catch(err){b.disabled=false;toast("Couldn't do that: "+((err&&err.message)||"error"))}});
 async function start(session){const email=(session.user.email||"").toLowerCase();
   if(!email.endsWith("@"+DOMAIN)){await SB.auth.signOut();showGate("That account isn't a @"+DOMAIN+" account. Sign in with your Soonest Google account.");return}

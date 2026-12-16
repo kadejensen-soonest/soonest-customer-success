@@ -51,9 +51,19 @@ const norm = s => String(s || "").toLowerCase().replace(/\(.*?\)/g, " ").replace
 const localDate = iso => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 const stripLinks = md => String(md || "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim();
 
-function matchCustomer(customers, meeting, domains) {
+const list = v => String(v || "").toLowerCase().split(/[\s,;]+/).filter(Boolean);
+const phrases = v => String(v || "").split(/[,;\n]+/).map(norm).filter(p => p.length >= 3);
+const hasPhrase = (text, p) => ` ${text} `.includes(` ${p} `);
+
+// Order: exact email -> email domain -> HubSpot company -> name or alias in the title -> contact name.
+function matchCustomer(customers, meeting, domains, people) {
+  const emails = people.map(p => p.email).filter(Boolean);
   for (const c of customers) {
-    const ds = String(c.data.domains || "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+    const known = [...list(c.data.emails), ...list(c.data.contact && c.data.contact.email)];
+    if (emails.some(e => known.includes(e))) return c;
+  }
+  for (const c of customers) {
+    const ds = list(c.data.domains);
     if (domains.some(d => ds.includes(d))) return c;
   }
   const crm = (meeting.crm_matches && meeting.crm_matches.companies) || [];
@@ -63,7 +73,17 @@ function matchCustomer(customers, meeting, domains) {
     if (c) return c;
   }
   const title = norm(`${meeting.title || ""} ${meeting.meeting_title || ""}`);
-  return customers.find(c => { const m = norm(c.data.name); return m.length > 3 && title.includes(m); }) || null;
+  for (const c of customers) {
+    const inParens = (String(c.data.name || "").match(/\(([^)]+)\)/g) || []).map(x => norm(x.slice(1, -1)));
+    const names = [norm(c.data.name), ...inParens, ...phrases(c.data.aliases)].filter(p => p.length >= 3);
+    if (names.some(p => hasPhrase(title, p))) return c;
+  }
+  const attendeeNames = people.map(p => norm(p.name)).filter(n => n.split(" ").length >= 2);
+  for (const c of customers) {
+    const cn = norm(c.data.contact && c.data.contact.name);
+    if (cn.split(" ").length >= 2 && attendeeNames.includes(cn)) return c;
+  }
+  return null;
 }
 
 async function suggest(meeting, customer, summary) {
@@ -115,6 +135,8 @@ export async function POST(request) {
   const external = [...new Set(invitees.map(i => String(i.email_domain || (i.email || "").split("@")[1] || "").toLowerCase())
     .filter(d => d && !OWN_DOMAINS.includes(d)))];
   const domains = external.filter(d => !FREE_MAIL.includes(d));
+  const people = invitees.map(i => ({ name: String(i.name || i.matched_speaker_display_name || "").slice(0, 80), email: String(i.email || "").toLowerCase() }))
+    .filter(p => p.email && !OWN_DOMAINS.includes(p.email.split("@")[1]));
   if (!external.length && !(meeting.crm_matches && (meeting.crm_matches.companies || []).length)) {
     return json(200, { skipped: "internal meeting" });
   }
@@ -134,13 +156,14 @@ export async function POST(request) {
   const note = { kind: "Fathom summary", date, text, byLabel: `Fathom (${recorder})`, source: meeting.share_url || meeting.url || "", recordingId: meeting.recording_id, at: Date.now() };
 
   const customers = await sb("customers?select=id,data");
-  const customer = matchCustomer(customers, meeting, domains);
+  const customer = matchCustomer(customers, meeting, domains, people);
 
   if (!customer) {
     await sb("meeting_inbox?on_conflict=id", {
       method: "POST",
       headers: { Prefer: "resolution=ignore-duplicates" },
-      body: JSON.stringify({ id: noteId, data: { title: meeting.title || meeting.meeting_title, date, domains, byLabel: note.byLabel, noteId, note } })
+      body: JSON.stringify({ id: noteId, data: { title: meeting.title || meeting.meeting_title, date, domains, people: people.slice(0, 12),
+      crm: ((meeting.crm_matches && meeting.crm_matches.companies) || []).map(c => c.name).filter(Boolean).slice(0, 3), byLabel: note.byLabel, noteId, note } })
     });
     return json(200, { filed: "inbox", id: noteId });
   }
