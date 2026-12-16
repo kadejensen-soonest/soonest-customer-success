@@ -120,6 +120,66 @@ ${transcript ? `\nTranscript:\n${transcript.slice(0, 90000)}` : ""}`;
   } catch { return []; }
 }
 
+// Free detail finder: looks for well-known product names in what the customer's own people say.
+// [field, label stored on the board, pattern, case-sensitive?]
+const KNOWN = [
+  ["payroll", "ADP", /\bADP\b/], ["payroll", "Paychex", /\bpaychex\b/i], ["payroll", "Gusto", /\bgusto\b/i],
+  ["payroll", "Paylocity", /\bpaylocity\b/i], ["payroll", "Paycom", /\bpaycom\b/i], ["payroll", "Paycor", /\bpaycor\b/i],
+  ["payroll", "UKG", /\b(UKG|ultipro|kronos)\b/i], ["payroll", "Rippling", /\brippling\b/i], ["payroll", "Justworks", /\bjust ?works\b/i],
+  ["payroll", "TriNet", /\btri ?net\b/i], ["payroll", "Insperity", /\binsperity\b/i], ["payroll", "Dayforce", /\b(dayforce|ceridian)\b/i],
+  ["payroll", "isolved", /\bi ?solved\b/i], ["payroll", "QuickBooks Payroll", /\bquick ?books payroll\b/i], ["payroll", "Workday", /\bworkday\b/i],
+  ["payroll", "Paycheck Plus", /\bpaycheck plus\b/i],
+  ["accounting", "QuickBooks", /\bquick ?books\b(?! payroll)/i], ["accounting", "Xero", /\bxero\b/i], ["accounting", "Sage", /\bSage\b/],
+  ["accounting", "NetSuite", /\bnet ?suite\b/i], ["accounting", "FreshBooks", /\bfresh ?books\b/i],
+  ["ehr", "Epic", /\bEpic\b/], ["ehr", "athenahealth", /\bathena(health|one|net)?\b/i], ["ehr", "eClinicalWorks", /\b(eclinical ?works|eCW)\b/i],
+  ["ehr", "NextGen", /\bnext ?gen\b/i], ["ehr", "ModMed", /\bmod ?med\b/i], ["ehr", "Oracle Health (Cerner)", /\bcerner\b/i],
+  ["ehr", "Meditech", /\bmeditech\b/i], ["ehr", "Allscripts / Veradigm", /\b(allscripts|veradigm)\b/i], ["ehr", "Practice Fusion", /\bpractice fusion\b/i],
+  ["ehr", "Tebra (Kareo)", /\b(tebra|kareo)\b/i], ["ehr", "AdvancedMD", /\badvanced ?md\b/i], ["ehr", "DrChrono", /\bdr ?chrono\b/i],
+  ["ehr", "Greenway", /\bgreenway\b/i], ["ehr", "PCC", /\bPCC\b/], ["ehr", "Office Practicum", /\boffice practicum\b/i], ["ehr", "Elation", /\belation\b/i],
+  ["google", "Google", /\b(gmail|google (workspace|calendar|drive|sheets|docs)|g ?suite)\b/i],
+  ["microsoft", "Microsoft", /\b(outlook|office ?365|microsoft (365|teams|outlook)|ms teams|sharepoint|one ?drive)\b/i]
+];
+
+function scanKeywords(meeting, people, customer) {
+  const lines = Array.isArray(meeting.transcript) ? meeting.transcript : [];
+  const ours = new Set();
+  for (const i of meeting.calendar_invitees || []) {
+    const d = String(i.email_domain || (i.email || "").split("@")[1] || "").toLowerCase();
+    if (OWN_DOMAINS.includes(d)) { ours.add(norm(i.name)); ours.add(norm(i.matched_speaker_display_name)); }
+  }
+  if (meeting.recorded_by) ours.add(norm(meeting.recorded_by.name));
+  ours.delete("");
+  // Only what the customer's side says counts, so "we integrate with ADP" from our team doesn't fill anything in.
+  const theirs = lines.filter(t => {
+    const em = String((t.speaker && t.speaker.matched_calendar_invitee_email) || "").toLowerCase();
+    if (em) return !OWN_DOMAINS.includes(em.split("@")[1]);
+    return !ours.has(norm(t.speaker && t.speaker.display_name));
+  }).map(t => String(t.text || "")).join("\n");
+  const out = [];
+  if (theirs) {
+    const best = field => {
+      const counts = KNOWN.filter(k => k[0] === field).map(k => [k[1], (theirs.match(new RegExp(k[2].source, k[2].flags.includes("i") ? "gi" : "g")) || []).length]).filter(x => x[1] > 0);
+      counts.sort((a, b) => b[1] - a[1]);
+      return counts.length ? counts[0][0] : "";
+    };
+    const pay = best("payroll"); if (pay) out.push({ field: "payroll", value: pay });
+    const acc = best("accounting"); if (acc) out.push({ field: "accounting", value: acc });
+    const g = KNOWN.find(k => k[0] === "google")[2].test(theirs), m = KNOWN.find(k => k[0] === "microsoft")[2].test(theirs);
+    if (g || m) out.push({ field: "suite", value: g && m ? "Both" : g ? "Google" : "Microsoft" });
+    const ehr = best("ehr");
+    if (ehr && !String(customer.data.otherTools || "").toLowerCase().includes(ehr.toLowerCase())) {
+      out.push({ field: "otherTools", value: `EHR: ${ehr}`, append: true });
+    }
+  }
+  // Fill in the main contact's email when they were on the invite.
+  const c = customer.data.contact || {};
+  if (c.name && !c.email) {
+    const hit = people.find(p => norm(p.name) && norm(p.name) === norm(c.name));
+    if (hit) out.push({ field: "contact.email", value: hit.email });
+  }
+  return out;
+}
+
 export function GET() {
   return json(200, { ok: true, service: "Soonest customer success board: Fathom receiver" });
 }
@@ -173,12 +233,15 @@ export async function POST(request) {
   }
 
   note.customerId = customer.id;
-  const found = await suggest(meeting, customer, summary + (actions.length ? `\n\nAction items:\n${actions.join("\n")}` : ""), transcript);
+  const found = process.env.ANTHROPIC_API_KEY
+    ? await suggest(meeting, customer, summary + (actions.length ? `\n\nAction items:\n${actions.join("\n")}` : ""), transcript)
+    : scanKeywords(meeting, people, customer);
   // Blank fields are filled in automatically; anything that would change an existing value waits for someone to click Apply.
   const getF = (o, f) => f.split(".").reduce((a, p) => (a == null ? a : a[p]), o);
-  const autoFill = found.filter(x => !getF(customer.data, x.field));
-  note.suggestions = found.filter(x => getF(customer.data, x.field));
-  if (autoFill.length) note.filledIn = autoFill;
+  const autoFill = found.filter(x => x.append || !getF(customer.data, x.field));
+  note.suggestions = found.filter(x => !x.append && getF(customer.data, x.field) && String(getF(customer.data, x.field)).toLowerCase() !== String(x.value).toLowerCase())
+    .map(({ field, value }) => ({ field, value }));
+  if (autoFill.length) note.filledIn = autoFill.map(({ field, value }) => ({ field, value }));
   await sb("notes?on_conflict=id", {
     method: "POST",
     headers: { Prefer: "resolution=ignore-duplicates" },
@@ -191,7 +254,12 @@ export async function POST(request) {
     const next = { ...((fresh && fresh[0] && fresh[0].data) || customer.data) };
     let changed = false;
     if (!next.lastCheckin || date > next.lastCheckin) { next.lastCheckin = date; changed = true; }
-    for (const { field, value } of autoFill) {
+    for (const { field, value, append } of autoFill) {
+      if (append) {
+        const cur = String(next[field] || "");
+        if (!cur.toLowerCase().includes(String(value).toLowerCase())) { next[field] = cur ? `${cur}, ${value}` : value; changed = true; }
+        continue;
+      }
       if (getF(next, field)) continue;
       if (field.startsWith("contact.")) { next.contact = { ...(next.contact || {}), [field.split(".")[1]]: value }; }
       else next[field] = value;
