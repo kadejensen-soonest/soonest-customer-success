@@ -25,6 +25,9 @@
   "functions": {
     "api/fathom.js": {
       "maxDuration": 60
+    },
+    "api/fathom-backfill.js": {
+      "maxDuration": 300
     }
   }
 }
