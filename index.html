@@ -107,6 +107,8 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cu
 .inbox h2{font-size:15px;margin-bottom:6px}.inbox .ib{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-top:1px dashed var(--line)}
 .inbox .ib>div{flex:1 1 260px}.inbox select{height:40px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:#fff}
 .inbox button{height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-weight:600}.inbox button.go{background:var(--blue);border-color:var(--blue);color:#fff}
+.mh{width:100%;border-collapse:collapse;font-size:14px}.mh td{padding:8px 6px;border-top:1px dashed var(--line);vertical-align:top}
+.mh td.d{white-space:nowrap;font-weight:600;width:1%}.mh td.r{text-align:right;white-space:nowrap;width:1%}.mh a{color:var(--blue);font-weight:600}
 .ft{flex:none;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--soft);color:var(--mute)}.ft.drive{background:#e6f4ea;color:#137333}
 .sugg{margin-top:8px;background:var(--soft);border-radius:8px;padding:8px 10px;font-size:14px}.sugg .sg{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);padding:0 max(4vw,16px) 32px}
@@ -241,7 +243,8 @@ function renderPanel(){const c=draft,cl=c.checklist,done=cl.filter(x=>x.done).le
 <div class="sec"><h3>Overview</h3><div class="grid">${S("stage","Stage",STAGES)}${S("owner","Owner",OWNERS)}${S("health","Renewal outlook",Object.keys(HEALTH),"",Object.values(HEALTH))}${F("goLive","Go-live date","date")}${F("domains","Email domains, for matching Fathom calls (e.g. pnskids1.com)","text","w")}${F("contact.name","Point of contact")}${F("contact.role","Their role")}${F("contact.email","Email","email")}${F("contact.phone","Phone","tel")}</div></div>
 <div class="sec"><h3>Meetings <button class="mini blue" data-act="checkin">Log meeting today</button></h3>
 <div class="meta" style="margin:-4px 0 10px">${c.lastCheckin?"Last met "+esc(fmt(c.lastCheckin))+" · "+esc(ago(c.lastCheckin)):"No meeting logged yet"}</div>
-<div class="grid">${S("recurring","Recurring meeting set up?",["Yes","No"])}${S("checkinCadence","How often",Object.keys(CAD))}${F("lastCheckin","Last met","date")}${F("nextCheckin","Next meeting","date")}</div></div>
+<div class="grid">${S("recurring","Recurring meeting set up?",["Yes","No"])}${S("checkinCadence","How often",Object.keys(CAD))}${F("lastCheckin","Last met","date")}${F("nextCheckin","Next meeting","date")}</div>
+<h3 style="margin-top:16px">Meeting history</h3><div id="mhist"></div></div>
 <div class="sec"><h3>Running the schedule <button class="mini" data-act="addsched">+ Add schedule</button></h3>${c.schedules.map(schedBlock).join("")}</div>
 <div class="sec"><h3>Training &amp; onboarding <span class="meta">${done} of ${cl.length} steps done</span></h3><div class="grid">${S("trained","Who's trained",["Nobody yet","Admins only","Everyone"])}</div>
 <div class="cl">${cl.map((s,i)=>`<label><input type="checkbox" data-ck="${i}"${s.done?" checked":""}> <span>${esc(s.t)}</span><button class="x" data-rm="${i}" aria-label="Remove step">×</button></label>`).join("")}</div>
@@ -264,7 +267,12 @@ async function signLinks(){const as=[...$("side").querySelectorAll("a[data-path]
   const r=await SB.storage.from(BUCKET).createSignedUrls(as.map(a=>a.dataset.path),3600);
   if(r.error||!r.data)return;r.data.forEach((d,i)=>{if(d.signedUrl&&/^https:\/\//.test(d.signedUrl))as[i].href=d.signedUrl})}
 
-function renderNotes(){const el=$("nlist");if(!el)return;
+function renderHistory(){const el=$("mhist");if(!el)return;
+  const ms=notes.filter(n=>n.customerId===openId&&MEETING_KINDS.includes(n.kind)).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.at||0)-(a.at||0));
+  el.innerHTML=ms.length?`<table class="mh"><tbody>${ms.map(n=>{const t=String(n.text||"").split("\n")[0].slice(0,90);const src=/^https:\/\//.test(n.source||"")?`<a href="${esc(n.source)}" target="_blank" rel="noopener">Open recording</a>`:"";
+    return `<tr><td class="d">${esc(fmt(n.date))}</td><td>${esc(t||n.kind)}<div class="meta">${esc(n.byLabel||n.kind)}</div></td><td class="r">${src}</td></tr>`}).join("")}</tbody></table>`
+    :'<div class="empty">No meetings yet. Fathom calls with this customer show up here automatically.</div>'}
+function renderNotes(){renderHistory();const el=$("nlist");if(!el)return;
   const ns=notes.filter(n=>n.customerId===openId).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.at||0)-(a.at||0));
   el.innerHTML=ns.map(n=>{const src=/^https:\/\//.test(n.source||"")?` · <a href="${esc(n.source)}" target="_blank" rel="noopener">Open in Fathom</a>`:"";
     const sg=Array.isArray(n.suggestions)?n.suggestions.filter(x=>x&&x.field&&SUGGESTABLE[x.field]):[];
