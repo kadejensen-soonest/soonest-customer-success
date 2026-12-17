@@ -1,11 +1,11 @@
 // One-time (or occasional) import of past Fathom meetings. Called from the board's
-// "Import past Fathom calls" button by a signed-in @getsoonest.com teammate.
+// "Import past Fathom calls" button by a signed-in Soonest teammate.
 // Vercel environment variables: SUPABASE_SECRET_KEY, FATHOM_API_KEYS (comma-separated, one per person).
 // Each request handles one page of one person's meetings and returns where to continue.
 import { json, sb, processMeeting, SUPABASE_URL } from "../lib/core.js";
 
 const PUBLISHABLE_KEY = "sb_publishable_HqLqwNbigQ-D29FtvawIwA_EL0yHSAi";
-const DOMAIN = "getsoonest.com";
+const DOMAINS = ["getsoonest.com", "soonest.io"];
 
 async function signedInTeammate(request) {
   const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -14,7 +14,7 @@ async function signedInTeammate(request) {
   if (!res.ok) return null;
   const u = await res.json();
   const email = String(u.email || "").toLowerCase();
-  return email.endsWith(`@${DOMAIN}`) ? email : null;
+  return DOMAINS.includes(email.split("@")[1] || "") ? email : null;
 }
 
 export async function POST(request) {

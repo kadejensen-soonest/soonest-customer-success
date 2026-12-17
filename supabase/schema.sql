@@ -1,5 +1,5 @@
 -- Soonest customer success board: tables and security.
--- Only signed-in users with an @getsoonest.com email can read or change anything.
+-- Only signed-in users with an @getsoonest.com or @soonest.io email can read or change anything.
 
 create table if not exists public.customers (
   id text primary key,
@@ -29,7 +29,7 @@ create trigger customers_touch before update on public.customers
 
 create or replace function public.is_soonest_team() returns boolean
 language sql stable set search_path = '' as $$
-  select coalesce(lower(auth.jwt() ->> 'email'), '') like '%@getsoonest.com'
+  select split_part(lower(coalesce(auth.jwt() ->> 'email', '')), '@', 2) in ('getsoonest.com', 'soonest.io')
 $$;
 
 alter table public.customers enable row level security;

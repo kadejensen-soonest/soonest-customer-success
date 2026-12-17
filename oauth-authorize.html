@@ -20,7 +20,7 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}button:dis
 <script src="/config.js"></script>
 <script>
 (async()=>{
-const box=document.getElementById("box"),CFG=window.CS_CONFIG||{},DOMAIN=CFG.domain||"getsoonest.com";
+const box=document.getElementById("box"),CFG=window.CS_CONFIG||{},DOMAIN=CFG.domain||"getsoonest.com",DOMAINS=CFG.domains||[DOMAIN],DLABEL=DOMAINS.map(d=>"@"+d).join(" or ");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const head='<div class="logo"><img src="/favicon.svg" alt="">Soonest customer success board</div>';
 const show=html=>{box.innerHTML=head+html};
@@ -31,13 +31,13 @@ let {data:{session}}=await SB.auth.getSession();
 if(!session){
   // Sign in the same way the board does; the board sends you back here afterwards.
   try{localStorage.setItem("cs-mcp-pending",JSON.stringify({url:location.href,at:Date.now()}))}catch(e){}
-  show('<h1>Sign in to connect Claude</h1><p>Use your @'+esc(DOMAIN)+' Google account. You\'ll come right back here.</p><div class="row"><button class="pri" id="go">Sign in with Google</button></div>');
-  document.getElementById("go").onclick=async()=>{const r=await SB.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/",queryParams:{hd:DOMAIN,prompt:"select_account"}}});
+  show('<h1>Sign in to connect Claude</h1><p>Use your Soonest Google account ('+esc(DLABEL)+'). You\'ll come right back here.</p><div class="row"><button class="pri" id="go">Sign in with Google</button></div>');
+  document.getElementById("go").onclick=async()=>{const r=await SB.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/",queryParams:{prompt:"select_account"}}});
     if(r.error)show('<p class="err">Couldn\'t start Google sign-in: '+esc(r.error.message)+'</p>')};
   return}
 try{localStorage.removeItem("cs-mcp-pending")}catch(e){}
 const email=(session.user.email||"").toLowerCase(),md=session.user.user_metadata||{};
-if(!email.endsWith("@"+DOMAIN)){show('<h1>Wrong account</h1><p>'+esc(email)+' isn\'t a @'+esc(DOMAIN)+' account. Sign out of the board and sign back in with your Soonest Google account.</p>');return}
+if(!DOMAINS.includes(email.split('@')[1]||'')){show('<h1>Wrong account</h1><p>'+esc(email)+' isn\'t a '+esc(DLABEL)+' account. Sign out of the board and sign back in with your Soonest Google account.</p>');return}
 show(`<h1>Connect Claude to the board?</h1>
 <div class="who">Signed in as <b>${esc(md.full_name||md.name||email)}</b> (${esc(email)})</div>
 <p>Your Claude will be able to:</p>

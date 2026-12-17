@@ -6,6 +6,7 @@ window.CS_CONFIG = {
   url: "https://ipiwmluscgvkbpzahias.supabase.co",
   key: "sb_publishable_HqLqwNbigQ-D29FtvawIwA_EL0yHSAi",
   domain: "getsoonest.com",
+  domains: ["getsoonest.com", "soonest.io"],
   google: {
     clientId: "985116354488-2jjn9d8f0su7nh9kvadsveo15q15iquu.apps.googleusercontent.com",
     apiKey: "AIzaSyCfSDD2DyMs9Yy2Sxe41pTOs7i-S8tYuWE",

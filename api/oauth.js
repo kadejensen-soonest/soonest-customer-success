@@ -65,7 +65,7 @@ async function approve(request) {
   if (b.response_type !== "code" || !b.code_challenge || (b.code_challenge_method || "plain") !== "S256")
     return out(400, { error: "Claude's request is missing its security check (PKCE). Start again from Claude." });
   const user = await userFromBoardSession(String(b.session || ""));
-  if (!user) return out(403, { error: "Sign in to the board with your @getsoonest.com Google account first." });
+  if (!user) return out(403, { error: "Sign in to the board with your Soonest Google account (@getsoonest.com or @soonest.io) first." });
   const back = new URL(b.redirect_uri);
   if (b.deny) {
     back.searchParams.set("error", "access_denied");

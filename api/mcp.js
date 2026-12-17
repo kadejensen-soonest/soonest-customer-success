@@ -1,7 +1,7 @@
 // The Claude connector (remote MCP server, Streamable HTTP, JSON responses).
 // Public address: https://soonest-customer-success.vercel.app/mcp
 // Each teammate adds it in Claude (Customize -> Connectors -> Add custom connector) and signs in
-// with their @getsoonest.com Google account. See lib/auth.js for sign-in, lib/board.js for actions.
+// with their Soonest Google account. See lib/auth.js for sign-in, lib/board.js for actions.
 import { read, isTeam } from "../lib/auth.js";
 import * as B from "../lib/board.js";
 
@@ -80,7 +80,7 @@ const resp = (status, body, extra = {}) => new Response(body == null ? null : JS
 
 function unauthorized(request) {
   const u = new URL(request.url), host = request.headers.get("x-forwarded-host") || u.host;
-  return resp(401, { error: "unauthorized", error_description: "Connect with your @getsoonest.com account." },
+  return resp(401, { error: "unauthorized", error_description: "Connect with your Soonest account (@getsoonest.com or @soonest.io)." },
     { "www-authenticate": `Bearer realm="soonest-board", resource_metadata="https://${host}/.well-known/oauth-protected-resource"` });
 }
 

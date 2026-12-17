@@ -171,7 +171,7 @@ textarea{resize:vertical;min-height:84px}
 <details class="pbc"><summary>Connect your Claude to the board</summary><ol>
 <li>Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Claude → Customize → Connectors</a>, click <b>+</b> (Add), then <b>Add custom connector</b>. (Works on the website or the desktop app; once added, it shows up everywhere you use Claude, phone included.)</li>
 <li>Name it <b>Soonest Customer Success Board</b> and paste <code id="pbUrl"></code></li>
-<li>Click <b>Connect</b>, sign in with your @getsoonest.com Google account and click <b>Allow</b>.</li>
+<li>Click <b>Connect</b>, sign in with your Soonest Google account (@getsoonest.com or @soonest.io) and click <b>Allow</b>.</li>
 <li>Try asking Claude: “What's due on the customer success board this week?”</li></ol></details>
 </form></dialog>
 
@@ -365,7 +365,7 @@ const tick=setInterval(()=>{renderBoard();renderDue()},36e5);
 
 const CFG=window.CS_CONFIG||{};
 const SB=window.supabase&&CFG.url?window.supabase.createClient(CFG.url,CFG.key):null;
-const DOMAIN=CFG.domain||"getsoonest.com";
+const DOMAIN=CFG.domain||"getsoonest.com",DOMAINS=CFG.domains||[DOMAIN],okEmail=e=>DOMAINS.includes(String(e||"").toLowerCase().split("@")[1]||""),DLABEL=DOMAINS.map(d=>"@"+d).join(" or ");
 const store={
   async getCust(id){const r=await SB.from("customers").select("data").eq("id",id).maybeSingle();if(r.error)throw r.error;return r.data?r.data.data:null},
   async insertCust(id,obj){const r=await SB.from("customers").insert({id,data:obj});if(r.error)throw r.error;custs[id]=obj;renderBoard();renderDue()},
@@ -379,7 +379,7 @@ const store={
 };
 function showGate(msg){$("gate").hidden=false;$("gmsg").textContent=msg||"";$("who").hidden=true}
 async function signIn(){$("gbtn").disabled=true;
-  const r=await SB.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname,queryParams:{hd:DOMAIN,prompt:"select_account"}}});
+  const r=await SB.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname,queryParams:{prompt:"select_account"}}});
   if(r.error){$("gbtn").disabled=false;showGate("Couldn't start Google sign-in: "+r.error.message)}}
 let started=false,reloadT=null,inbox=[];
 const G=(CFG.google)||{};
@@ -434,7 +434,7 @@ $("inbox").addEventListener("click",async e=>{const b=e.target.closest("button")
       b.disabled=true;const learned=await fileMeeting(m,cid);toast("Filed under "+(custs[cid].name||"customer")+(learned.length?". Calls from "+learned.join(", ")+" will match automatically.":""))}}
   catch(err){b.disabled=false;toast("Couldn't do that: "+((err&&err.message)||"error"))}});
 async function start(session){const email=(session.user.email||"").toLowerCase();
-  if(!email.endsWith("@"+DOMAIN)){await SB.auth.signOut();showGate("That account isn't a @"+DOMAIN+" account. Sign in with your Soonest Google account.");return}
+  if(!okEmail(email)){await SB.auth.signOut();showGate("That account isn't a "+DLABEL+" account. Sign in with your Soonest Google account.");return}
   try{const p=JSON.parse(localStorage.getItem("cs-mcp-pending")||"null");localStorage.removeItem("cs-mcp-pending");
     if(p&&Date.now()-p.at<15*60e3&&String(p.url).startsWith(location.origin+"/oauth/authorize?")){location.replace(p.url);return}}catch(e){}
   me={email,name:(session.user.user_metadata&&(session.user.user_metadata.full_name||session.user.user_metadata.name))||""};
