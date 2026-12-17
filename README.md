@@ -43,7 +43,7 @@ Set `FATHOM_API_KEYS` in Vercel to each recorder's Fathom API key (Fathom → Se
 
 The board is also a Claude connector, so each teammate can read and update it from their own Claude account.
 
-**Connect (each person, once):** in Claude open Customize → Connectors → **+** → Add custom connector, name it "Soonest board" and paste `https://soonest-customer-success.vercel.app/mcp`. Click Connect, sign in with your @getsoonest.com Google account and click Allow. The same steps are under **Team playbook → Connect your Claude** on the board.
+**Connect (each person, once):** open https://claude.ai/customize/connectors (Customize → Connectors) → **+** → Add custom connector, name it "Soonest board" and paste `https://soonest-customer-success.vercel.app/mcp`. Click Connect, sign in with your @getsoonest.com Google account and click Allow. The same steps are under **Team playbook → Connect your Claude** on the board.
 
 **What Claude can do:** list and search customers, read a customer's full card and notes, see what's due, add notes, update fields, tick checklist steps, update schedules, add links, add customers, file or dismiss calls waiting for review, and read or add to the team playbook. Changes are labeled "Name (via Claude)".
 
