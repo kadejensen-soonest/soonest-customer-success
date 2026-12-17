@@ -121,6 +121,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cu
 <input id="q" type="search" placeholder="Search customers, contacts, notes…" aria-label="Search">
 <select id="fo" aria-label="Owner"><option value="">All owners</option><option>Kade</option><option>Hugo</option><option>Jason</option></select>
 <label class="chk"><input type="checkbox" id="showPros"> Show prospects</label><label class="chk"><input type="checkbox" id="showLost"> Show lost</label>
+<button class="btn" id="pbBtn">Team playbook</button>
 <button class="btn pri" id="add">+ New customer</button>
 </div>
 <p class="msg" id="msg">Loading customers…</p>
@@ -129,6 +130,10 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cu
 <div class="legend"><span><i style="background:var(--green)"></i>Likely to renew</span><span><i style="background:var(--yellow)"></i>Watch</span><span><i style="background:var(--red)"></i>Renewal at risk</span><span>Drag a card to another column to change its stage.</span></div>
 
 <style>
+.pb{border:0;border-radius:14px;padding:0;width:min(720px,94vw);max-height:90vh;color:var(--ink);box-shadow:0 20px 60px rgba(30,40,77,.3)}.pb::backdrop{background:rgba(30,40,77,.35)}
+.pbf{display:flex;flex-direction:column;gap:12px;padding:20px 22px}.pbh{display:flex;justify-content:space-between;align-items:center}.pbh h2{margin:0;font-size:20px}
+#pbt{width:100%;min-height:340px;border:1px solid var(--line);border-radius:8px;padding:12px;font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+.pbs{display:flex;justify-content:space-between;align-items:center;gap:10px}.pbc{border-top:1px solid var(--line);padding-top:10px;font-size:15px}.pbc summary{cursor:pointer;font-weight:600}.pbc code{background:var(--bg);padding:2px 6px;border-radius:6px;word-break:break-all}
 .scrim{position:fixed;inset:0;background:rgba(30,40,77,.35);display:none;z-index:5}
 .side{position:fixed;top:0;right:0;bottom:0;width:min(660px,100%);background:#fff;z-index:6;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;box-shadow:-10px 0 30px rgba(30,40,77,.18);visibility:hidden}
 .open .scrim{display:block}.open .side{transform:none;visibility:visible}
@@ -158,6 +163,17 @@ textarea{resize:vertical;min-height:84px}
 </style>
 <div id="wrap"><div class="scrim" id="scrim"></div><aside class="side" id="side" aria-label="Customer details"></aside></div>
 <div class="toast" id="toast" role="status"></div>
+<dialog class="pb" id="pbd" aria-labelledby="pbh"><form method="dialog" class="pbf">
+<div class="pbh"><h2 id="pbh">Team playbook</h2><button class="mini" value="close" aria-label="Close">Close</button></div>
+<p class="meta">How we do things: onboarding steps, go-live habits, customer quirks. Everyone's Claude reads this when it uses the board, so write it the way you'd brief a new teammate.</p>
+<textarea id="pbt" aria-label="Team playbook" placeholder="e.g. Always send the onboarding sheet within a day of the kickoff call.&#10;PNS: Christina approves every schedule before it's published."></textarea>
+<div class="pbs"><span class="meta" id="pbst"></span><button class="btn pri" type="button" id="pbSave">Save playbook</button></div>
+<details class="pbc"><summary>Connect your Claude to the board</summary><ol>
+<li>In Claude, open <b>Customize → Connectors</b>, click <b>+</b> (Add), then <b>Add custom connector</b>.</li>
+<li>Name it <b>Soonest board</b> and paste <code id="pbUrl"></code></li>
+<li>Click <b>Connect</b>, sign in with your @getsoonest.com Google account and click <b>Allow</b>.</li>
+<li>Try asking Claude: “What's due on the customer success board this week?”</li></ol></details>
+</form></dialog>
 
 <script>{
 const STAGES=["Prospect","Signed","Building schedule","Training","First schedule live","Live","At risk","Lost"];
@@ -419,6 +435,8 @@ $("inbox").addEventListener("click",async e=>{const b=e.target.closest("button")
   catch(err){b.disabled=false;toast("Couldn't do that: "+((err&&err.message)||"error"))}});
 async function start(session){const email=(session.user.email||"").toLowerCase();
   if(!email.endsWith("@"+DOMAIN)){await SB.auth.signOut();showGate("That account isn't a @"+DOMAIN+" account. Sign in with your Soonest Google account.");return}
+  try{const p=JSON.parse(localStorage.getItem("cs-mcp-pending")||"null");localStorage.removeItem("cs-mcp-pending");
+    if(p&&Date.now()-p.at<15*60e3&&String(p.url).startsWith(location.origin+"/oauth/authorize?")){location.replace(p.url);return}}catch(e){}
   me={email,name:(session.user.user_metadata&&(session.user.user_metadata.full_name||session.user.user_metadata.name))||""};
   $("gate").hidden=true;$("who").hidden=false;$("wname").textContent=me.name||email;
   if(started)return;started=true;
@@ -429,6 +447,16 @@ async function start(session){const email=(session.user.email||"").toLowerCase()
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)store.loadAll().catch(()=>{})})}
 $("gbtn").addEventListener("click",signIn);
 
+const PB="team/playbook.md";let pbLoaded="";
+$("pbUrl").textContent=location.origin+"/mcp";
+$("pbBtn").addEventListener("click",async()=>{if(!me)return;const d=$("pbd"),t=$("pbt");$("pbst").textContent="Loading…";t.disabled=true;d.showModal();
+  try{const r=await SB.storage.from(BUCKET).download(PB);pbLoaded=r.error?"":await r.data.text()}catch(e){pbLoaded=""}
+  t.value=pbLoaded;t.disabled=false;$("pbst").textContent=pbLoaded?"":"Empty so far.";t.focus()});
+$("pbSave").addEventListener("click",async()=>{const b=$("pbSave"),txt=$("pbt").value;b.disabled=true;$("pbst").textContent="Saving…";
+  try{const r=await SB.storage.from(BUCKET).upload(PB,new Blob([txt],{type:"text/markdown"}),{upsert:true,contentType:"text/markdown; charset=utf-8",cacheControl:"0"});if(r.error)throw r.error;
+    pbLoaded=txt;$("pbst").textContent="Saved. Everyone's Claude will use this from their next chat."}
+  catch(e){$("pbst").textContent="Couldn't save: "+((e&&e.message)||"error")}b.disabled=false});
+$("pbd").addEventListener("cancel",e=>{if($("pbt").value!==pbLoaded&&!confirm("Discard your playbook changes?"))e.preventDefault()});
 $("signout").addEventListener("click",async()=>{await SB.auth.signOut();location.reload()});
 (async()=>{if(!SB){showGate("This site isn't configured yet (missing config.js).");$("gbtn").hidden=true;return}
   SB.auth.onAuthStateChange((ev,session)=>{if(session)start(session)});

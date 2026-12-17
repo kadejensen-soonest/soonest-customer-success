@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Connect Claude · Soonest customer success board</title>
+<style>
+:root{--ink:#1E284D;--blue:#1186ED;--line:#dfe5ef;--mute:#5b6787;--bg:#f4f6fa}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);min-height:100vh;display:grid;place-items:center;padding:24px}
+.box{background:#fff;border:1px solid var(--line);border-radius:14px;max-width:460px;width:100%;padding:28px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;margin-bottom:18px}.logo img{width:32px;height:32px}
+h1{font-size:21px;margin:0 0 8px}p{margin:0 0 14px;color:var(--mute)}ul{margin:0 0 18px;padding-left:20px;color:var(--mute)}
+.who{background:var(--bg);border-radius:8px;padding:10px 12px;margin-bottom:18px;font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap}button{height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-weight:600;cursor:pointer;color:var(--ink)}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}button:disabled{opacity:.6;cursor:default}
+.err{color:#b42318}
+</style></head><body>
+<main class="box" id="box"><div class="logo"><img src="/favicon.svg" alt="">Soonest customer success board</div><p>Loading…</p></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="/config.js"></script>
+<script>
+(async()=>{
+const box=document.getElementById("box"),CFG=window.CS_CONFIG||{},DOMAIN=CFG.domain||"getsoonest.com";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const head='<div class="logo"><img src="/favicon.svg" alt="">Soonest customer success board</div>';
+const show=html=>{box.innerHTML=head+html};
+const q=Object.fromEntries(new URLSearchParams(location.search));
+if(!q.client_id||!q.redirect_uri){show('<h1>Nothing to connect</h1><p>Open this from Claude: Customize → Connectors → the Soonest board → Connect.</p>');return}
+const SB=window.supabase.createClient(CFG.url,CFG.key);
+let {data:{session}}=await SB.auth.getSession();
+if(!session){
+  // Sign in the same way the board does; the board sends you back here afterwards.
+  try{localStorage.setItem("cs-mcp-pending",JSON.stringify({url:location.href,at:Date.now()}))}catch(e){}
+  show('<h1>Sign in to connect Claude</h1><p>Use your @'+esc(DOMAIN)+' Google account. You\'ll come right back here.</p><div class="row"><button class="pri" id="go">Sign in with Google</button></div>');
+  document.getElementById("go").onclick=async()=>{const r=await SB.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/",queryParams:{hd:DOMAIN,prompt:"select_account"}}});
+    if(r.error)show('<p class="err">Couldn\'t start Google sign-in: '+esc(r.error.message)+'</p>')};
+  return}
+try{localStorage.removeItem("cs-mcp-pending")}catch(e){}
+const email=(session.user.email||"").toLowerCase(),md=session.user.user_metadata||{};
+if(!email.endsWith("@"+DOMAIN)){show('<h1>Wrong account</h1><p>'+esc(email)+' isn\'t a @'+esc(DOMAIN)+' account. Sign out of the board and sign back in with your Soonest Google account.</p>');return}
+show(`<h1>Connect Claude to the board?</h1>
+<div class="who">Signed in as <b>${esc(md.full_name||md.name||email)}</b> (${esc(email)})</div>
+<p>Your Claude will be able to:</p>
+<ul><li>Read customers, notes, meeting history and the team playbook</li><li>Add notes and update customer details, stages and checklists</li><li>File Fathom calls that are waiting for review</li></ul>
+<p>Anything it adds is labeled with your name. You can disconnect anytime in Claude's connector settings.</p>
+<div class="row"><button class="pri" id="ok">Allow</button><button id="no">Cancel</button></div><p class="err" id="e"></p>`);
+const send=async deny=>{document.getElementById("ok").disabled=document.getElementById("no").disabled=true;
+  const {data:{session:s}}=await SB.auth.getSession();
+  const r=await fetch("/oauth/approve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...q,session:s&&s.access_token,deny:deny||undefined})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.redirect){document.getElementById("e").textContent=j.error||"Something went wrong. Try again from Claude.";document.getElementById("ok").disabled=document.getElementById("no").disabled=false;return}
+  show(deny?'<h1>Cancelled</h1><p>Sending you back to Claude…</p>':'<h1>Connected</h1><p>Sending you back to Claude…</p>');location.replace(j.redirect)};
+document.getElementById("ok").onclick=()=>send(false);document.getElementById("no").onclick=()=>send(true);
+})();
+</script></body></html>

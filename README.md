@@ -38,3 +38,15 @@ Calls are matched by outside attendees' email domains (the customer's "Email dom
 ## Importing past calls
 
 Set `FATHOM_API_KEYS` in Vercel to each recorder's Fathom API key (Fathom → Settings → API Access → Generate API Key), comma-separated, then redeploy. On the board, click **Import past Fathom calls** and choose a start date. Calls with outside groups are filed under the matching customer or sent to the review list; internal-only calls are skipped; running it again doesn't create duplicates.
+
+## Using the board from Claude
+
+The board is also a Claude connector, so each teammate can read and update it from their own Claude account.
+
+**Connect (each person, once):** in Claude open Customize → Connectors → **+** → Add custom connector, name it "Soonest board" and paste `https://soonest-customer-success.vercel.app/mcp`. Click Connect, sign in with your @getsoonest.com Google account and click Allow. The same steps are under **Team playbook → Connect your Claude** on the board.
+
+**What Claude can do:** list and search customers, read a customer's full card and notes, see what's due, add notes, update fields, tick checklist steps, update schedules, add links, add customers, file or dismiss calls waiting for review, and read or add to the team playbook. Changes are labeled "Name (via Claude)".
+
+**Shared knowledge:** the connector gives every teammate's Claude the same rules for how the board works (`api/mcp.js`, `RULES`) plus the **Team playbook**, which anyone can edit from the board's toolbar (stored privately as `team/playbook.md` in the customer-files bucket). Edit it once and everyone's Claude follows it from their next chat.
+
+**How sign-in works:** `api/oauth.js` and `oauth-authorize.html` implement OAuth with PKCE. Only @getsoonest.com accounts signed in to the board can approve a connection. Tokens are signed with a key derived from `SUPABASE_SECRET_KEY` (or `MCP_TOKEN_SECRET` if set), last an hour, and refresh for up to 30 days of inactivity. To cut off someone's Claude access, delete their user in Supabase → Authentication → Users; it stops within an hour. Changing `MCP_TOKEN_SECRET` signs everyone out of the connector.
